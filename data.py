@@ -43,13 +43,17 @@ def _yfinance(tickers, start, end):
         raise SystemExit("yfinance が入っていません: pip install yfinance") from e
 
     end_arg = (pd.Timestamp(end) + pd.Timedelta(days=1)).strftime("%Y-%m-%d") if end else None
-    raw = yf.download(tickers, start=start, end=end_arg, auto_adjust=False,
+    raw = yf.download(tickers, start=start, end=end_arg, auto_adjust=False, actions=True,
                       group_by="ticker", threads=True, progress=False)
     out = {}
     for t in tickers:
         try:
             df = raw[t] if isinstance(raw.columns, pd.MultiIndex) else raw
-            df = df[COLS].dropna(subset=["Open", "Close"])
+            df = df.copy()
+            if "Dividends" not in df.columns:
+                df["Dividends"] = 0.0
+            df = df[COLS + ["Dividends"]].dropna(subset=["Open", "Close"])
+            df["Dividends"] = df["Dividends"].fillna(0.0)
             df = df[df["Volume"] > 0]
         except KeyError:
             continue
@@ -116,5 +120,14 @@ def _synthetic(tickers, start, end, seed=7):
         lo = np.minimum(open_, close) * (1 - np.abs(rng.normal(0, 0.006, n)))
         vol = rng.uniform(1e6, 2e7) * np.exp(rng.normal(0, 0.3, n))
         df = pd.DataFrame({"Open": open_, "High": hi, "Low": lo, "Close": close, "Volume": vol}, index=idx)
+        # 3月末・9月末に配当（銘柄ごとに増配・減配の傾向を変える）
+        df["Dividends"] = 0.0
+        g = rng.uniform(-0.05, 0.12)
+        for y in range(idx[0].year, idx[-1].year + 1):
+            for m in (3, 9):
+                days = idx[(idx.year == y) & (idx.month == m)]
+                if len(days) >= 2:
+                    amt = close[0] * 0.012 * (1 + g) ** (y - idx[0].year) * rng.uniform(0.95, 1.05)
+                    df.loc[days[-2], "Dividends"] = amt
         out[t] = df.loc[pd.Timestamp(start):pd.Timestamp(end or dt.date.today())]
     return out

@@ -115,11 +115,12 @@ class Engine:
         if p.get("max_new_per_day"):
             slots = min(slots, p["max_new_per_day"])
         if slots > 0 and S.market_ok(self._bar(self.mkt, date), p):
-            cands = [(bar["mom"], t, bar) for t, bar in bars.items()
+            cands = [(self.strat.rank(bar), t, bar) for t, bar in bars.items()
                      if t not in held and self._affordable(bar) and self.strat.is_entry(t, bar, ctx)]
             for _, t, bar in sorted(cands, key=lambda x: x[0], reverse=True)[:slots]:
                 o = {"side": "buy", "ticker": t, "alloc": round(self._alloc), "atr": bar["atr"],
-                     "reason": self.strat.entry_label(bar), "created": ds, "ref_close": bar["Close"]}
+                     "reason": self.strat.entry_label(bar), "created": ds, "ref_close": bar["Close"],
+                     "meta": self.strat.entry_meta(t, bar, ctx)}
                 st["pending"].append(o)
                 log["orders"].append(o)
 
@@ -160,6 +161,7 @@ class Engine:
             "shares": shares, "entry_price": price, "entry_fee": fee, "entry_date": ds,
             "stop": self.strat.initial_stop(price, o["atr"]), "days_held": 0, "last_close": price,
             "highest": price,
+            **(o.get("meta") or {}),
         }
         self.last_close[o["ticker"]] = price
         return {"side": "buy", "ticker": o["ticker"], "date": ds, "shares": shares, "price": round(price, 2),

@@ -16,13 +16,21 @@
   毎月最初の営業日に、200日線より上の銘柄を過去 mom_days 日の上昇率で並べ、上位 max_positions 銘柄を保有。
   上位から外れた銘柄は売り、新しく入った銘柄を買う。
 
-候補が多いときは、どの手法も過去の上昇率が高い順に買う。
+■ dividend（配当の権利付最終日に向けた先回り買い）
+  過去1年に配当を出した月を「権利確定月」とみなし、その月の権利付最終日の div_buy_days 営業日前に買い、
+  div_sell_days 営業日前に売る（配当はもらわず、権利取りの買いで上がる分を狙う）。
+  div_growth で増配銘柄に絞る。増配の判定は「その時点までに支払われた配当」だけで行う（直近1年の合計 > その前の1年）。
+  候補が多いときは配当利回りが高い順。
+
+候補が多いときは、dividend 以外は過去の上昇率が高い順に買う。
 max_new_per_day: 1日に新しく買う銘柄数の上限。相場が崩れたときに一斉に損切りになるのを防ぐ（0 = 上限なし）。
 市場フィルター（market_filter）: TOPIX ETF が200日線より下のときは新規買いをしない。
 """
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
+from pandas.tseries.offsets import BDay
 
 DEFAULTS = {
     "name": "pullback",
@@ -32,6 +40,10 @@ DEFAULTS = {
     "max_new_per_day": 0,  # 1日に新しく買う銘柄数の上限（0 = 上限なし）
     "breakout_days": 50, "trail_atr": 3.0,
     "mom_days": 126,
+    # dividend（配当権利日の先回り）
+    "div_buy_days": 40,     # 権利付最終日の何営業日前に買うか
+    "div_sell_days": 1,     # 権利付最終日の何営業日前に売るか（0 = 権利付最終日の寄付で売る）
+    "div_growth": "1y",     # none = 配当があれば対象 / 1y = 前年より増配 / 2y = 2年連続増配
 }
 
 
@@ -66,7 +78,38 @@ def add_indicators(df: pd.DataFrame, p: dict) -> pd.DataFrame:
     lb = p["mom_days"] if p["name"] == "rotation" else p["rank_lookback"]
     df["mom"] = c.pct_change(lb)
     df["prev_high"] = c.shift(1).rolling(p["breakout_days"]).max()
+    if "Dividends" in df.columns:
+        d = df["Dividends"].fillna(0.0)
+        ttm = d.rolling("365D").sum()
+        df["div_ttm"] = ttm
+        df["div_prev"] = ttm.reindex(df.index - pd.Timedelta(days=365), method="ffill").to_numpy()
+        df["div_prev2"] = ttm.reindex(df.index - pd.Timedelta(days=730), method="ffill").to_numpy()
+        df["div_yield"] = ttm / c
+        # 過去400日に配当落ちがあった月（ビット）= 権利確定月
+        mask = np.zeros(len(df), dtype=np.int64)
+        idx = df.index
+        for e in idx[d.to_numpy() > 0]:
+            sel = (idx >= e) & (idx <= e + pd.Timedelta(days=400))
+            mask[sel] |= 1 << e.month
+        df["div_mask"] = mask
     return df
+
+
+# ---------- 権利付最終日 ----------
+_T2_START = pd.Timestamp("2019-07-16")  # これ以降は受渡しが T+2（それ以前は T+3）
+
+
+def last_cum_day(year: int, month: int) -> pd.Timestamp:
+    """月末が権利確定日の場合の権利付最終日（土日のみ考慮。祝日は無視するので±1日ずれることがある）。"""
+    days = pd.bdate_range(pd.Timestamp(year, month, 1), pd.Timestamp(year, month, 1) + pd.offsets.MonthEnd(0))
+    days = days[~((days.month == 12) & (days.day == 31))]  # 大みそかは休場
+    off = 2 if days[-1] >= _T2_START else 3
+    return days[-1 - off]
+
+
+def bdays_between(a: pd.Timestamp, b: pd.Timestamp) -> int:
+    """a（含む）から b（含まない）までの平日の数。"""
+    return int(np.busday_count(a.date(), b.date()))
 
 
 # ---------- 手法 ----------
@@ -91,6 +134,13 @@ class Strategy:
 
     def entry_label(self, row) -> str:
         return ""
+
+    def rank(self, row) -> float:
+        v = row["mom"]
+        return v if pd.notna(v) else -9e9
+
+    def entry_meta(self, t, row, ctx) -> dict:
+        return {}
 
     def initial_stop(self, price, atr_value) -> float:
         return 0.0
@@ -162,6 +212,62 @@ class Rotation(Strategy):
         return f"上昇率上位 {row['mom'] * 100:+.0f}%"
 
 
+class Dividend(Strategy):
+    def __init__(self, p):
+        super().__init__(p)
+        self._target = {}
+
+    def context(self, date, prev_date, bars):
+        nb = date + BDay(1)
+        Ls = []
+        for k in range(0, 4):
+            m = date.replace(day=1) + pd.DateOffset(months=k)
+            Ls.append((m.month, last_cum_day(m.year, m.month)))
+        return {"nb": nb, "Ls": Ls}
+
+    def _growth_ok(self, row) -> bool:
+        g = self.p["div_growth"]
+        ttm, p1, p2 = row.get("div_ttm", 0), row.get("div_prev", np.nan), row.get("div_prev2", np.nan)
+        if not ttm or ttm <= 0:
+            return False
+        if g == "none":
+            return True
+        if pd.isna(p1) or p1 <= 0 or ttm <= p1 * 1.001:
+            return False
+        if g == "2y":
+            return pd.notna(p2) and p2 > 0 and p1 > p2 * 1.001
+        return True
+
+    def is_entry(self, t, row, ctx):
+        if row["turnover"] < self.p["min_turnover"] or "div_mask" not in row or not self._growth_ok(row):
+            return False
+        mask = int(row["div_mask"])
+        for month, L in ctx["Ls"]:
+            if not mask & (1 << month):
+                continue
+            n = bdays_between(ctx["nb"], L)
+            if self.p["div_sell_days"] < n <= self.p["div_buy_days"]:
+                self._target[t] = L
+                return True
+        return False
+
+    def exit_reason(self, t, row, pos, ctx):
+        L = pd.Timestamp(pos["target_L"])
+        if bdays_between(ctx["nb"], L) <= self.p["div_sell_days"]:
+            return "権利日前に売却"
+        return None
+
+    def rank(self, row):
+        v = row.get("div_yield", 0)
+        return v if pd.notna(v) else 0
+
+    def entry_meta(self, t, row, ctx):
+        return {"target_L": self._target[t].strftime("%Y-%m-%d")}
+
+    def entry_label(self, row):
+        return f"配当先回り 利回り{row.get('div_yield', 0) * 100:.1f}%"
+
+
 def make(cfg: dict, affordable) -> Strategy:
     p = params(cfg["strategy"])
     name = p["name"]
@@ -171,6 +277,8 @@ def make(cfg: dict, affordable) -> Strategy:
         return Breakout(p)
     if name == "rotation":
         return Rotation(p, cfg["max_positions"], affordable)
+    if name == "dividend":
+        return Dividend(p)
     raise ValueError(f"unknown strategy: {name}")
 
 

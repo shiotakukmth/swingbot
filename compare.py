@@ -33,6 +33,19 @@ def positions_set(cash, lot):
             for d in (40, 50, 60) for n in ns]
 
 
+SETS["dividend"] = (
+    [(f"増配・{n}日前買い・{k}日前売り", {"name": "dividend", "div_buy_days": n, "div_sell_days": k,
+                                     "div_growth": "1y", "market_filter": False})
+     for n in (20, 40, 60) for k in (1, 5)]
+    + [("2年連続増配・40日前買い・1日前売り", {"name": "dividend", "div_buy_days": 40, "div_sell_days": 1,
+                                         "div_growth": "2y", "market_filter": False}),
+       ("（比較）増配条件なし・40日前・1日前", {"name": "dividend", "div_buy_days": 40, "div_sell_days": 1,
+                                         "div_growth": "none", "market_filter": False}),
+       ("（比較）増配・40日前・1日前・地合いフィルターあり", {"name": "dividend", "div_buy_days": 40,
+                                                "div_sell_days": 1, "div_growth": "1y", "market_filter": True}),
+       ("（比較）現行D 高値ブレイク50日", {"name": "breakout", "breakout_days": 50, "trail_atr": 3.0})]
+)
+
 TOP_LEVEL = ("max_positions",)  # strategy ではなく config 直下の設定
 
 VARIANTS = [
@@ -108,7 +121,7 @@ def main():
     ap.add_argument("--split", default="2022-01-01")
     ap.add_argument("--source", default="yfinance", choices=["yfinance", "synthetic"])
     ap.add_argument("--html", default=None)
-    ap.add_argument("--set", default="all", help="all（6手法）または breakout（高値ブレイクの改良比較）")
+    ap.add_argument("--set", default="all", help="all（6手法） / breakout / positions / dividend（配当権利日の先回り）")
     ap.add_argument("--cash", type=float, default=None)
     a = ap.parse_args()
 
