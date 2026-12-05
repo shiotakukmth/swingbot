@@ -53,10 +53,13 @@ def main():
     ap.add_argument("--split", default=None, help="この日付の前後で成績を分けて表示")
     ap.add_argument("--source", default="yfinance", choices=["yfinance", "synthetic"])
     ap.add_argument("--out", default="results")
+    ap.add_argument("--cash", type=float, default=None, help="初期資金（config.json より優先）")
     ap.add_argument("--html", default=None, help="結果をスマホ向けHTMLページとして保存する先（例: docs/backtest.html）")
     a = ap.parse_args()
 
     cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
+    if a.cash:
+        cfg["initial_cash"] = a.cash
     tickers = sorted(set(cfg["universe"] + [cfg["market_ticker"]]))
     warmup = (pd.Timestamp(a.start) - pd.DateOffset(days=int(cfg["strategy"]["trend_sma"] * 1.6))).strftime("%Y-%m-%d")
     print(f"データ取得中: {len(tickers)} 銘柄 ({a.source}) ...")
@@ -78,7 +81,13 @@ def main():
             print(f"{name}: データ不足")
             continue
         m = M.summarize(eq, trades, bench)
-        report.append(M.print_summary(m, f"バックテスト {name}"))
+        report.append(M.print_summary(m, f"バックテスト {name}（初期資金 {cfg['initial_cash']:,.0f} 円）"))
+        if name == "全期間":
+            ye = eq.groupby(eq.index.year).last()
+            prev = pd.concat([pd.Series([eq.iloc[0]]), ye.iloc[:-1]]).values
+            yt = pd.DataFrame({"年末資産(円)": ye.round(-3).astype(int), "損益(円)": (ye.values - prev).round(-3).astype(int),
+                               "リターン(%)": ((ye.values / prev - 1) * 100).round(1)})
+            report.append(print(yt.to_string()) or "===== 年ごとの成績 =====\n" + yt.to_string())
         print()
         if name == "全期間":
             trades.to_csv(out / "trades.csv", index=False, encoding="utf-8-sig")
