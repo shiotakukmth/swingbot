@@ -63,6 +63,29 @@ SETS["dgrowth"] = [
     ("（比較）増配条件なし・高利回り順・減配で売る", {**DG, "dg_min_years": 0, "dg_rank": "yield", "dg_exit": "cut"}),
 ]
 
+SECTOR_ETF = [f"{c}.T" for c in range(1617, 1634)]  # TOPIX-17 業種ETF（NEXT FUNDS）
+TOPIX_ETF = ["1305.T"]
+_ETF = {"min_turnover": 0, "market_filter": False}
+SETS["extra"] = [
+    ("業種ETF・上位3・6か月の勢い", {"name": "rotation", **_ETF, "mom_days": 126, "max_positions": 3, "_universe": SECTOR_ETF}),
+    ("業種ETF・上位3・3か月の勢い", {"name": "rotation", **_ETF, "mom_days": 63, "max_positions": 3, "_universe": SECTOR_ETF}),
+    ("業種ETF・上位3・6か月・200日線条件なし", {"name": "rotation", **_ETF, "mom_days": 126, "rot_trend": False,
+                                       "max_positions": 3, "_universe": SECTOR_ETF}),
+    ("TOPIX ETF・200日線で出し入れ", {"name": "timing", **_ETF, "timing_sma": 200, "max_positions": 1, "_universe": TOPIX_ETF}),
+    ("TOPIX ETF・100日線で出し入れ", {"name": "timing", **_ETF, "timing_sma": 100, "max_positions": 1, "_universe": TOPIX_ETF}),
+    ("TOPIX ETF・持ちっぱなし", {"name": "timing", **_ETF, "timing_sma": 0, "max_positions": 1, "_universe": TOPIX_ETF}),
+    ("低ボラ株20銘柄（60日）", {"name": "rotation", "rot_key": "lowvol", "rot_vol_days": 60, "rot_trend": False,
+                          "market_filter": False, "max_positions": 20}),
+    ("低ボラ株20銘柄（250日）", {"name": "rotation", "rot_key": "lowvol", "rot_vol_days": 250, "rot_trend": False,
+                           "market_filter": False, "max_positions": 20}),
+    ("配当落ち後・増配・20日持つ", {"name": "exdiv", "div_growth": "1y", "exdiv_hold": 20, "market_filter": False}),
+    ("配当落ち後・増配・40日持つ", {"name": "exdiv", "div_growth": "1y", "exdiv_hold": 40, "market_filter": False}),
+    ("決算ギャップ・40日持つ", {"name": "gap", "gap_hold": 40, "market_filter": False}),
+    ("決算ギャップ・60日持つ", {"name": "gap", "gap_hold": 60, "market_filter": False}),
+    ("決算ギャップ・40日・地合いフィルターあり", {"name": "gap", "gap_hold": 40, "market_filter": True}),
+    ("（比較）現行D 高値ブレイク50日", {"name": "breakout", "breakout_days": 50, "trail_atr": 3.0}),
+]
+
 TOP_LEVEL = ("max_positions",)  # strategy ではなく config 直下の設定
 
 VARIANTS = [
@@ -138,7 +161,7 @@ def main():
     ap.add_argument("--split", default="2022-01-01")
     ap.add_argument("--source", default="yfinance", choices=["yfinance", "synthetic"])
     ap.add_argument("--html", default=None)
-    ap.add_argument("--set", default="all", help="all / breakout / positions / dividend / dividend_check / dgrowth（配当太郎流）")
+    ap.add_argument("--set", default="all", help="all / breakout / positions / dividend / dividend_check / dgrowth / extra")
     ap.add_argument("--cash", type=float, default=None)
     a = ap.parse_args()
 
@@ -146,7 +169,9 @@ def main():
     if a.cash:
         base["initial_cash"] = a.cash
     variants = positions_set(base["initial_cash"], base["lot_size"]) if a.set == "positions" else SETS.get(a.set, VARIANTS)
-    tickers = sorted(set(base["universe"] + [base["market_ticker"]]))
+    extra = sorted({t for _, sp in (positions_set(base["initial_cash"], base["lot_size"]) if a.set == "positions"
+                                      else SETS.get(a.set, VARIANTS)) for t in sp.get("_universe", [])})
+    tickers = sorted(set(base["universe"] + [base["market_ticker"]] + extra))
     days = 2600 if a.set == "dgrowth" else 400  # 連続増配の判定には過去6年の配当が必要
     warmup = (pd.Timestamp(a.start) - pd.DateOffset(days=days)).strftime("%Y-%m-%d")
     data = D.load(tickers, warmup, None, source=a.source, cache_dir=None)
@@ -164,12 +189,15 @@ def main():
     for name, sp in variants:
         cfg = copy.deepcopy(base)
         sp = dict(sp)
+        uni = sp.pop("_universe", None)
+        dsub = {t: d for t, d in data.items() if t in uni or t == base["market_ticker"]} if uni else \
+            {t: d for t, d in data.items() if t in base["universe"] or t == base["market_ticker"]}
         for k in TOP_LEVEL:
             if k in sp:
                 cfg[k] = sp.pop(k)
         cfg["strategy"] = {**base["strategy"], **sp}
         for pname, s, e in periods:
-            eq, trades = run(cfg, data, s, e)
+            eq, trades = run(cfg, dsub, s, e)
             results[pname].append((name, numbers(eq, trades)))
             if pname == "全期間":
                 curves[name] = eq

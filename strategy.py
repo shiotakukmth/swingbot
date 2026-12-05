@@ -16,6 +16,11 @@
   毎月最初の営業日に、200日線より上の銘柄を過去 mom_days 日の上昇率で並べ、上位 max_positions 銘柄を保有。
   上位から外れた銘柄は売り、新しく入った銘柄を買う。
 
+■ rotation の拡張: rot_key=lowvol で「値動きが小さい順」（低ボラティリティ株）、rot_trend=False で200日線の条件なし
+■ timing: 1つのETFを移動平均（timing_sma）より上なら持ち、下なら現金
+■ exdiv: 配当落ち日に増配銘柄を買い、exdiv_hold 営業日持つ
+■ gap: 窓を開けて gap_min 以上上がり、出来高が gap_volx 倍以上で、陽線で引けた銘柄を買い、gap_hold 営業日持つ
+
 ■ dgrowth（配当太郎流：連続増配株を買って持つ）
   毎月最初の営業日に、dg_min_years 年以上連続で増配していて利回り dg_min_yield 以上の銘柄を、空き枠の分だけ買う。
   売るのは dg_exit に従う（cut = 減配したら / never = 売らない / days = 一定期間後）。配当は受け取って現金に加える。
@@ -54,7 +59,17 @@ DEFAULTS = {
     "dg_min_yield": 0.02,     # 最低の配当利回り
     "dg_exit": "cut",         # cut = 減配したら売る / never = 売らない / days = dg_hold_days 営業日で売る
     "dg_hold_days": 245,
-    "dg_rank": "streak",      # streak = 連続増配が長い順 / yield = 利回りが高い順   # 検証用: 権利確定月をずらす（3 なら権利と関係ない月に売買 → 効果が権利日によるものか確認）
+    "dg_rank": "streak",      # streak = 連続増配が長い順 / yield = 利回りが高い順
+    # rotation の拡張
+    "rot_key": "mom",         # mom = 上昇率が高い順 / lowvol = 値動きが小さい順
+    "rot_trend": True,        # True なら200日線より上の銘柄だけ
+    "rot_vol_days": 60,
+    # timing（1つのETFを移動平均で出し入れ）
+    "timing_sma": 200,        # 0 なら持ちっぱなし
+    # exdiv（配当落ち後に買う）
+    "exdiv_hold": 20,
+    # gap（決算などで窓を開けて上がった銘柄についていく）
+    "gap_min": 0.04, "gap_volx": 3.0, "gap_hold": 40,   # 検証用: 権利確定月をずらす（3 なら権利と関係ない月に売買 → 効果が権利日によるものか確認）
 }
 
 
@@ -89,6 +104,12 @@ def add_indicators(df: pd.DataFrame, p: dict) -> pd.DataFrame:
     lb = p["mom_days"] if p["name"] == "rotation" else p["rank_lookback"]
     df["mom"] = c.pct_change(lb)
     df["prev_high"] = c.shift(1).rolling(p["breakout_days"]).max()
+    r = c.pct_change()
+    df["vol60"] = r.rolling(60).std() * np.sqrt(245)
+    df["vol250"] = r.rolling(250).std() * np.sqrt(245)
+    df["gap"] = df["Open"] / c.shift(1) - 1
+    df["vol_ratio"] = df["Volume"] / df["Volume"].rolling(20).mean().shift(1)
+    df["sma_timing"] = c.rolling(p["timing_sma"]).mean() if p["timing_sma"] else 0.0
     if "Dividends" in df.columns:
         d = df["Dividends"].fillna(0.0)
         ttm = d.rolling("365D").sum()
@@ -214,11 +235,29 @@ class Rotation(Strategy):
         self.n = max_positions
         self.affordable = affordable
 
+    def _key(self, row):
+        if self.p["rot_key"] == "lowvol":
+            v = row.get(f"vol{self.p['rot_vol_days']}")
+            return -v if v is not None and pd.notna(v) else None
+        v = row["mom"]
+        return v if pd.notna(v) else None
+
+    def _ok(self, row):
+        if row["turnover"] < self.p["min_turnover"] or self._key(row) is None:
+            return False
+        if self.p["rot_trend"]:
+            return pd.notna(row["sma_trend"]) and row["Close"] > row["sma_trend"]
+        return True
+
+    def rank(self, row):
+        k = self._key(row)
+        return k if k is not None else -9e9
+
     def context(self, date, prev_date, bars):
         rebalance = prev_date is None or date.month != prev_date.month
         if not rebalance:
             return {"rebalance": False}
-        ok = [(row["mom"], t) for t, row in bars.items() if self._base_ok(row) and self.affordable(row)]
+        ok = [(self._key(row), t) for t, row in bars.items() if self._ok(row) and self.affordable(row)]
         top = {t for _, t in sorted(ok, reverse=True)[: self.n]}
         return {"rebalance": True, "top": top}
 
@@ -231,6 +270,8 @@ class Rotation(Strategy):
         return None
 
     def entry_label(self, row):
+        if self.p["rot_key"] == "lowvol":
+            return f"低ボラ {row.get('vol' + str(self.p['rot_vol_days']), 0) * 100:.0f}%"
         return f"上昇率上位 {row['mom'] * 100:+.0f}%"
 
 
@@ -327,6 +368,72 @@ class DGrowth(Strategy):
         return f"{int(row.get('div_streak', 0))}年連続増配 利回り{row.get('div_yield', 0) * 100:.1f}%"
 
 
+def growth_ok(row, g) -> bool:
+    ttm, p1, p2 = row.get("div_ttm", 0), row.get("div_prev", np.nan), row.get("div_prev2", np.nan)
+    if not ttm or ttm <= 0:
+        return False
+    if g == "none":
+        return True
+    if pd.isna(p1) or p1 <= 0 or ttm <= p1 * 1.001:
+        return False
+    if g == "2y":
+        return pd.notna(p2) and p2 > 0 and p1 > p2 * 1.001
+    return True
+
+
+class Timing(Strategy):
+    """1つのETFを、終値が移動平均より上なら持ち、下なら手放す（timing_sma=0 なら持ちっぱなし）。"""
+
+    def is_entry(self, t, row, ctx):
+        if not self.p["timing_sma"]:
+            return True
+        return pd.notna(row["sma_timing"]) and row["Close"] > row["sma_timing"]
+
+    def exit_reason(self, t, row, pos, ctx):
+        if self.p["timing_sma"] and pd.notna(row["sma_timing"]) and row["Close"] < row["sma_timing"]:
+            return f"{self.p['timing_sma']}日線割れ"
+        return None
+
+    def entry_label(self, row):
+        return f"{self.p['timing_sma']}日線より上" if self.p["timing_sma"] else "持ちっぱなし"
+
+
+class ExDiv(Strategy):
+    """配当落ち日（権利落ち日）の終値を見て、増配銘柄を翌朝買い、exdiv_hold 営業日持つ。"""
+
+    def is_entry(self, t, row, ctx):
+        return bool(row.get("Dividends", 0) and row["turnover"] >= self.p["min_turnover"]
+                    and growth_ok(row, self.p["div_growth"]))
+
+    def exit_reason(self, t, row, pos, ctx):
+        return "期間満了" if pos["days_held"] >= self.p["exdiv_hold"] else None
+
+    def rank(self, row):
+        y = row.get("div_yield", 0)
+        return y if pd.notna(y) else 0
+
+    def entry_label(self, row):
+        return f"配当落ち後 利回り{row.get('div_yield', 0) * 100:.1f}%"
+
+
+class Gap(Strategy):
+    """出来高を伴って窓を開けて上がり、そのまま引けた銘柄（多くは好決算）を翌朝買い、gap_hold 営業日持つ。"""
+
+    def is_entry(self, t, row, ctx):
+        return bool(pd.notna(row["gap"]) and pd.notna(row["vol_ratio"])
+                    and row["gap"] >= self.p["gap_min"] and row["Close"] >= row["Open"]
+                    and row["vol_ratio"] >= self.p["gap_volx"] and row["turnover"] >= self.p["min_turnover"])
+
+    def exit_reason(self, t, row, pos, ctx):
+        return "期間満了" if pos["days_held"] >= self.p["gap_hold"] else None
+
+    def rank(self, row):
+        return row["vol_ratio"]
+
+    def entry_label(self, row):
+        return f"窓開け {row['gap'] * 100:+.1f}% 出来高{row['vol_ratio']:.1f}倍"
+
+
 def make(cfg: dict, affordable) -> Strategy:
     p = params(cfg["strategy"])
     name = p["name"]
@@ -340,6 +447,12 @@ def make(cfg: dict, affordable) -> Strategy:
         return Dividend(p)
     if name == "dgrowth":
         return DGrowth(p)
+    if name == "timing":
+        return Timing(p)
+    if name == "exdiv":
+        return ExDiv(p)
+    if name == "gap":
+        return Gap(p)
     raise ValueError(f"unknown strategy: {name}")
 
 
