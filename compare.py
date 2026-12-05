@@ -97,6 +97,17 @@ SETS["value"] = [
     ("（比較）現行D 高値ブレイク50日", {"name": "breakout", "breakout_days": 50, "trail_atr": 3.0, "_universe_n225": True}),
 ]
 
+SETS["value_trap"] = [
+    ("低PBR（元のルール）", {**FAC, "factor_key": "lowpbr"}),
+    ("低PBR＋業績改善予想", {**FAC, "factor_key": "lowpbr", "factor_improve": True}),
+    ("低PBR＋株価の勢いプラス", {**FAC, "factor_key": "lowpbr", "factor_mom_min": 0.0}),
+    ("低PBR＋ROE5%以上", {**FAC, "factor_key": "lowpbr", "factor_roe_min": 0.05}),
+    ("低PBR＋業績改善予想＋勢いプラス", {**FAC, "factor_key": "lowpbr", "factor_improve": True, "factor_mom_min": 0.0}),
+    ("低PBR＋3条件すべて", {**FAC, "factor_key": "lowpbr", "factor_improve": True, "factor_mom_min": 0.0,
+                       "factor_roe_min": 0.05}),
+    ("（比較）PBR1倍割れ×ROE改善予想", {**FAC, "factor_key": "pbr1_improve"}),
+]
+
 TOP_LEVEL = ("max_positions",)  # strategy ではなく config 直下の設定
 
 VARIANTS = [
@@ -202,7 +213,7 @@ def main():
     ap.add_argument("--split", default="2022-01-01")
     ap.add_argument("--source", default="yfinance", choices=["yfinance", "synthetic"])
     ap.add_argument("--html", default=None)
-    ap.add_argument("--set", default="all", help="all / breakout / positions / dividend / dividend_check / dgrowth / extra / value（割安株・J-Quants）")
+    ap.add_argument("--set", default="all", help="all / breakout / positions / dividend / dividend_check / dgrowth / extra / value / value_trap")
     ap.add_argument("--cash", type=float, default=None)
     ap.add_argument("--detail", default="", help="この名前を含む手法の売買明細（全期間）を表示")
     a = ap.parse_args()
@@ -217,7 +228,7 @@ def main():
     days = 2600 if a.set == "dgrowth" else 400  # 連続増配の判定には過去6年の配当が必要
     warmup = (pd.Timestamp(a.start) - pd.DateOffset(days=days)).strftime("%Y-%m-%d")
     vals, value_end = None, None
-    if a.set == "value":
+    if a.set in ("value", "value_trap"):
         import jquants as JQ
         end = (pd.Timestamp.today() - pd.Timedelta(weeks=12)).strftime("%Y-%m-%d")
         if a.source == "synthetic":
@@ -254,7 +265,7 @@ def main():
         uni = sp.pop("_universe", None)
         if sp.pop("_universe_n225", False):
             uni = base["universe"]
-        if uni is None and a.set == "value":
+        if uni is None and a.set in ("value", "value_trap"):
             uni = list(data.keys())
         dsub = {t: d for t, d in data.items() if t in uni or t == base["market_ticker"]} if uni else \
             {t: d for t, d in data.items() if t in base["universe"] or t == base["market_ticker"]}

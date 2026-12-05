@@ -70,6 +70,10 @@ DEFAULTS = {
     # factor（割安株など。J-Quants のバリュエーション指標を使う）
     "factor_key": "lowpbr",   # lowpbr / lowper / value_roe / pbr1_improve / highroe / bigcap
     "factor_universe": 300,   # 各月の時価総額上位何銘柄を対象にするか
+    # バリュートラップ避け（保有中の銘柄にも毎月適用。外れたら売る）
+    "factor_improve": False,  # True: 今期予想ROE > 実績ROE（業績が良くなる見込み）
+    "factor_mom_min": None,   # 例 0.0: 過去100日の株価が上がっている（下げ続けている銘柄を避ける）
+    "factor_roe_min": None,   # 例 0.05: 実績ROEが5%以上（稼ぐ力がある）
     # exdiv（配当落ち後に買う）
     "exdiv_hold": 20,
     # gap（決算などで窓を開けて上がった銘柄についていく）
@@ -453,9 +457,15 @@ class Factor(Strategy):
     def context(self, date, prev_date, bars):
         if not (prev_date is None or date.month != prev_date.month):
             return {"rebalance": False}
-        df = pd.DataFrame({t: {k: r.get(k, np.nan) for k in ("MktCap", "PBR", "PER", "ROE", "FwdROE")}
+        df = pd.DataFrame({t: {k: r.get(k, np.nan) for k in ("MktCap", "PBR", "PER", "ROE", "FwdROE", "mom")}
                            for t, r in bars.items()}).T.astype(float)
         df = df[df.MktCap.notna()].nlargest(self.p["factor_universe"], "MktCap")
+        if self.p["factor_improve"]:
+            df = df[df.FwdROE > df.ROE]
+        if self.p["factor_mom_min"] is not None:
+            df = df[df["mom"] > self.p["factor_mom_min"]]
+        if self.p["factor_roe_min"] is not None:
+            df = df[df.ROE >= self.p["factor_roe_min"]]
         k = self.p["factor_key"]
         if k == "lowpbr":
             df = df[df.PBR > 0]; key = -df.PBR
