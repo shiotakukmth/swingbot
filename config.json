@@ -1,6 +1,6 @@
 {
   "initial_cash": 1000000,
-  "max_positions": 4,
+  "max_positions": 6,
   "lot_size": 100,
   "commission_rate": 0.0,
   "commission_min": 0,
