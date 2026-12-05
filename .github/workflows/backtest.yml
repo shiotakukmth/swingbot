@@ -9,6 +9,9 @@ on:
       cash:
         description: "初期資金（円）"
         default: "1000000"
+      exclude:
+        description: "除外する銘柄（カンマ区切り）"
+        default: ""
       detail_year:
         description: "取引明細を見たい年（空欄なら表示しない）"
         default: ""
@@ -32,7 +35,7 @@ jobs:
       - run: pip install -r requirements.txt
 
       - name: バックテスト（直近10年）
-        run: python backtest.py --split "${{ inputs.split }}" --cash "${{ inputs.cash }}" ${{ inputs.detail_year && format('--detail-year {0}', inputs.detail_year) || '' }} --html docs/backtest.html
+        run: python backtest.py --split "${{ inputs.split }}" --cash "${{ inputs.cash }}" --exclude "${{ inputs.exclude }}" ${{ inputs.detail_year && format('--detail-year {0}', inputs.detail_year) || '' }} --html docs/backtest.html
 
       - name: 結果を保存
         run: |

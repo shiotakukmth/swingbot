@@ -54,6 +54,7 @@ def main():
     ap.add_argument("--source", default="yfinance", choices=["yfinance", "synthetic"])
     ap.add_argument("--out", default="results")
     ap.add_argument("--detail-year", type=int, default=None, help="この年の取引明細と市場の様子を表示")
+    ap.add_argument("--exclude", default="", help="除外する銘柄（カンマ区切り。例: 285A.T,6976.T）")
     ap.add_argument("--cash", type=float, default=None, help="初期資金（config.json より優先）")
     ap.add_argument("--html", default=None, help="結果をスマホ向けHTMLページとして保存する先（例: docs/backtest.html）")
     a = ap.parse_args()
@@ -61,6 +62,10 @@ def main():
     cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
     if a.cash:
         cfg["initial_cash"] = a.cash
+    if a.exclude:
+        ex = {t.strip() for t in a.exclude.split(",") if t.strip()}
+        cfg["universe"] = [t for t in cfg["universe"] if t not in ex]
+        print(f"除外: {sorted(ex)}")
     tickers = sorted(set(cfg["universe"] + [cfg["market_ticker"]]))
     warmup = (pd.Timestamp(a.start) - pd.DateOffset(days=int(cfg["strategy"]["trend_sma"] * 1.6))).strftime("%Y-%m-%d")
     print(f"データ取得中: {len(tickers)} 銘柄 ({a.source}) ...")
