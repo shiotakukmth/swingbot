@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -39,26 +40,36 @@ def _get(path: str, params: dict, key: str, min_interval: float) -> dict:
     raise RuntimeError("J-Quants: 回数制限が解除されませんでした")
 
 
+class OutOfRange(Exception):
+    def __init__(self, start, end):
+        self.start, self.end = start, end
+
+
 def valuation_on(date: pd.Timestamp, key: str, min_interval: float = 13.0) -> pd.DataFrame:
-    """指定日の全銘柄のバリュエーション指標。休場日なら空。"""
+    """指定日の全銘柄のバリュエーション指標。休場日なら空。契約期間外なら OutOfRange。"""
     CACHE.mkdir(parents=True, exist_ok=True)
     f = CACHE / f"valuation_{date:%Y-%m-%d}.json"
     if f.exists():
-        rows = json.loads(f.read_text())
-    else:
-        rows, pkey = [], None
-        while True:
-            params = {"date": date.strftime("%Y-%m-%d")}
-            if pkey:
-                params["pagination_key"] = pkey
-            js = _get("/equities/valuation", params, key, min_interval)
-            if "_status" in js:
-                print(f"[J-Quants] {date.date()}: HTTP {js['_status']} {js.get('_text', '')}")
-            rows += js.get("data", [])
-            pkey = js.get("pagination_key")
-            if not pkey:
-                break
-        f.write_text(json.dumps(rows))
+        return pd.DataFrame(json.loads(f.read_text()))
+    rows, pkey, pages = [], None, 0
+    while True:
+        params = {"date": date.strftime("%Y-%m-%d")}
+        if pkey:
+            params["pagination_key"] = pkey
+        js = _get("/equities/valuation", params, key, min_interval)
+        if "_status" in js:
+            m = re.search(r"(\d{4}-\d{2}-\d{2}) ~ (\d{4}-\d{2}-\d{2})", js.get("_text", ""))
+            if m:
+                raise OutOfRange(pd.Timestamp(m.group(1)), pd.Timestamp(m.group(2)))
+            print(f"[J-Quants] {date.date()}: HTTP {js['_status']} {js.get('_text', '')}", flush=True)
+            return pd.DataFrame()  # エラーはキャッシュしない
+        rows += js.get("data", [])
+        pages += 1
+        pkey = js.get("pagination_key")
+        if not pkey:
+            break
+    f.write_text(json.dumps(rows))  # 休場日（0件）もキャッシュして、次回は問い合わせない
+    print(f"[J-Quants] {date.date()}: {len(rows)} 件（{pages} ページ）", flush=True)
     return pd.DataFrame(rows)
 
 
@@ -67,14 +78,24 @@ def monthly_valuations(start: str, end: str, key: str | None = None) -> pd.DataF
     key = key or os.environ.get("JQUANTS_API_KEY", "").strip()
     if not key:
         raise SystemExit("JQUANTS_API_KEY が設定されていません（GitHub の Secrets に登録してください）")
+    start, end = pd.Timestamp(start), pd.Timestamp(end)
+    # 契約期間を最初に確かめる（期間外の日付を指定すると、使える期間がメッセージで返ってくる）
+    try:
+        valuation_on(pd.Timestamp("2000-01-04"), key)
+    except OutOfRange as e:
+        print(f"[J-Quants] 契約で使える期間: {e.start.date()} 〜 {e.end.date()}", flush=True)
+        start, end = max(start, e.start), min(end, e.end)
     out = []
-    for m in pd.date_range(pd.Timestamp(start).replace(day=1), pd.Timestamp(end), freq="MS"):
+    first = start if start.day == 1 else start + pd.offsets.MonthBegin(1)
+    for m in pd.date_range(first, end, freq="MS"):
         for d in pd.bdate_range(m, m + pd.Timedelta(days=9))[:6]:  # 休場日なら次の営業日
-            df = valuation_on(d, key)
+            try:
+                df = valuation_on(d, key)
+            except OutOfRange:
+                break
             if len(df):
                 df["Date"] = d
                 out.append(df)
-                print(f"[J-Quants] {d.date()}: {len(df)} 銘柄")
                 break
     if not out:
         raise SystemExit("J-Quants からデータが取れませんでした（無料プランの期間外の可能性）")
