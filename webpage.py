@@ -109,7 +109,7 @@ def write_html(eng, cfg, data, path: str):
 {chart}
 <h2>最近の取引</h2><div class="list">{_rows(recent)}</div>
 {stats}
-<p><a href="backtest.html">バックテスト結果を見る →</a></p>
+<p><a href="compare.html">手法の比較を見る →</a>　<a href="backtest.html">バックテスト →</a></p>
 <p class="sub">お金は動いていません。実際の株価で売買したことにして記録した仮想の成績です。</p>
 </main></body></html>"""
     Path(path).parent.mkdir(parents=True, exist_ok=True)
