@@ -17,6 +17,7 @@
   上位から外れた銘柄は売り、新しく入った銘柄を買う。
 
 候補が多いときは、どの手法も過去の上昇率が高い順に買う。
+max_new_per_day: 1日に新しく買う銘柄数の上限。相場が崩れたときに一斉に損切りになるのを防ぐ（0 = 上限なし）。
 市場フィルター（market_filter）: TOPIX ETF が200日線より下のときは新規買いをしない。
 """
 from __future__ import annotations
@@ -28,6 +29,7 @@ DEFAULTS = {
     "trend_sma": 200, "rsi_period": 2, "rsi_entry": 10, "exit_sma": 5, "atr_period": 14,
     "stop_atr": 2.5, "max_hold_days": 10, "min_turnover": 1e9, "rank_lookback": 100,
     "min_mom": -9.0, "market_filter": True,
+    "max_new_per_day": 0,  # 1日に新しく買う銘柄数の上限（0 = 上限なし）
     "breakout_days": 50, "trail_atr": 3.0,
     "mom_days": 126,
 }

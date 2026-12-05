@@ -22,6 +22,11 @@ import data as D
 import metrics as M
 from backtest import run
 
+SETS = {}
+SETS["breakout"] = [
+    (f"{d}日・{lab}", {"name": "breakout", "breakout_days": d, "trail_atr": 3.0, "max_new_per_day": m})
+    for d in (40, 50, 60) for m, lab in ((0, "上限なし"), (2, "1日2銘柄まで"), (1, "1日1銘柄まで"))
+]
 VARIANTS = [
     ("A 押し目買い（現行）", {"name": "pullback"}),
     ("B 押し目買い・利益を伸ばす", {"name": "pullback", "exit_sma": 10, "max_hold_days": 20}),
@@ -95,18 +100,25 @@ def main():
     ap.add_argument("--split", default="2022-01-01")
     ap.add_argument("--source", default="yfinance", choices=["yfinance", "synthetic"])
     ap.add_argument("--html", default=None)
+    ap.add_argument("--set", default="all", help="all（6手法）または breakout（高値ブレイクの改良比較）")
+    ap.add_argument("--cash", type=float, default=None)
     a = ap.parse_args()
 
     base = json.loads(Path(a.config).read_text(encoding="utf-8"))
+    if a.cash:
+        base["initial_cash"] = a.cash
+    variants = SETS.get(a.set, VARIANTS)
     tickers = sorted(set(base["universe"] + [base["market_ticker"]]))
     warmup = (pd.Timestamp(a.start) - pd.DateOffset(days=400)).strftime("%Y-%m-%d")
     data = D.load(tickers, warmup, None, source=a.source, cache_dir=None)
     bench = data[base["market_ticker"]]["Close"]
 
-    periods = [("全期間", a.start, None), ("前半", a.start, a.split), ("後半（前半とは別に検証）", a.split, None)]
+    periods = [("全期間", a.start, None)]
+    if pd.Timestamp(a.start) < pd.Timestamp(a.split):
+        periods += [("前半", a.start, a.split), ("後半（前半とは別に検証）", a.split, None)]
     results = {p[0]: [] for p in periods}
     curves, yearly = {}, {}
-    for name, sp in VARIANTS:
+    for name, sp in variants:
         cfg = copy.deepcopy(base)
         cfg["strategy"] = {**base["strategy"], **sp}
         for pname, s, e in periods:
@@ -117,7 +129,6 @@ def main():
                 yearly[name] = eq.groupby(eq.index.year).apply(lambda x: x.iloc[-1]).pct_change()
                 first = eq.groupby(eq.index.year).first().iloc[0]
                 yearly[name].iloc[0] = eq.groupby(eq.index.year).last().iloc[0] / first - 1
-                trades.to_csv(f"trades_{name.split()[0]}.csv", index=False, encoding="utf-8-sig")
         print(f"done: {name}")
     for pname, s, e in periods:
         results[pname].append(("TOPIX(1306) 持ちっぱなし", bench_numbers(bench, s, e)))
@@ -127,7 +138,7 @@ def main():
     yb_last = yb.groupby(yb.index.year).last()
     yb_ret = yb_last.pct_change()
     yb_ret.iloc[0] = yb_last.iloc[0] / yb.iloc[0] - 1
-    ydf = pd.DataFrame({**{k.split()[0]: v * 100 for k, v in yearly.items()}, "TOPIX": yb_ret * 100}).round(1)
+    ydf = pd.DataFrame({**{(k.split()[0] if a.set == "all" else k): v * 100 for k, v in yearly.items()}, "TOPIX": yb_ret * 100}).round(1)
     texts.append("===== 年ごとのリターン(%) =====\n" + ydf.to_string())
     print("\n\n".join(texts))
 
@@ -137,7 +148,7 @@ def main():
         import matplotlib.pyplot as plt
         fig, ax = plt.subplots(figsize=(10, 5.5))
         for name, eq in curves.items():
-            ax.plot(eq.index, eq / eq.iloc[0] * 100, lw=1.3, label=name.split()[0])
+            ax.plot(eq.index, eq / eq.iloc[0] * 100, lw=1.3, label=name.split()[0] if a.set == "all" else name)
         b = bench.reindex(next(iter(curves.values())).index).ffill()
         ax.plot(b.index, b / b.iloc[0] * 100, color="black", lw=1.5, ls="--", label="TOPIX")
         ax.set_yscale("log")
@@ -149,7 +160,7 @@ def main():
             png = Path(td) / "c.png"
             fig.savefig(png, dpi=120)
             img = base64.b64encode(png.read_bytes()).decode()
-        legend = "".join(f"<li>{html.escape(n)}</li>" for n, _ in VARIANTS)
+        legend = "".join(f"<li>{html.escape(n)}</li>" for n, _ in variants)
         yhtml = ydf.to_html(classes="y", na_rep="-", float_format=lambda x: f"{x:+.1f}")
         page = f"""<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>手法の比較</title>
@@ -159,7 +170,7 @@ img{{width:100%;background:#fff;border-radius:12px}}.scroll{{overflow-x:auto}}
 table{{border-collapse:collapse;background:#fff;font-size:13px;white-space:nowrap}}
 th,td{{padding:6px 8px;border-bottom:1px solid #e7e5e4;text-align:right}}th:first-child,td:first-child{{text-align:left}}
 .pos{{color:#15803d}}.neg{{color:#b91c1c}}li{{font-size:14px}}</style></head><body><main>
-<h1 style="font-size:20px">手法の比較（実データ・直近10年）</h1>
+<h1 style="font-size:20px">手法の比較（実データ・直近10年・初期資金 {base['initial_cash']:,.0f} 円）</h1>
 <ul>{legend}</ul>
 <img src="data:image/png;base64,{img}">
 {"".join(table_html(f"{p}（{s} 〜 {e or '最新'}）", results[p]) for p, s, e in periods)}

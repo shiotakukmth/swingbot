@@ -112,6 +112,8 @@ class Engine:
         n_sell = sum(o["side"] == "sell" for o in st["pending"])
         n_buy = sum(o["side"] == "buy" for o in st["pending"])
         slots = self.cfg["max_positions"] - (len(st["positions"]) - n_sell) - n_buy
+        if p.get("max_new_per_day"):
+            slots = min(slots, p["max_new_per_day"])
         if slots > 0 and S.market_ok(self._bar(self.mkt, date), p):
             cands = [(bar["mom"], t, bar) for t, bar in bars.items()
                      if t not in held and self._affordable(bar) and self.strat.is_entry(t, bar, ctx)]

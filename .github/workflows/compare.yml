@@ -6,6 +6,12 @@ on:
       split:
         description: "この日付の前と後で分けて検証する"
         default: "2022-01-01"
+      set:
+        description: "all（6手法） / breakout（高値ブレイクの改良比較）"
+        default: "all"
+      cash:
+        description: "初期資金（円）"
+        default: "1000000"
 
 permissions:
   contents: write
@@ -25,8 +31,12 @@ jobs:
 
       - run: pip install -r requirements.txt
 
-      - name: 6つの手法を比較（直近10年）
-        run: python compare.py --split "${{ inputs.split }}" --html docs/compare.html
+      - name: 手法を比較（直近10年）
+        run: |
+          NAME=compare
+          [ "${{ inputs.set }}" != "all" ] && NAME="${NAME}_${{ inputs.set }}"
+          [ "${{ inputs.cash }}" != "1000000" ] && NAME="${NAME}_${{ inputs.cash }}"
+          python compare.py --split "${{ inputs.split }}" --set "${{ inputs.set }}" --cash "${{ inputs.cash }}" --html "docs/${NAME}.html"
 
       - name: 結果を保存
         run: |
