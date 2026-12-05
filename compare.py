@@ -86,6 +86,17 @@ SETS["extra"] = [
     ("（比較）現行D 高値ブレイク50日", {"name": "breakout", "breakout_days": 50, "trail_atr": 3.0}),
 ]
 
+FAC = {"name": "factor", "market_filter": False, "max_positions": 20, "min_turnover": 0}
+SETS["value"] = [
+    ("低PBR 20銘柄", {**FAC, "factor_key": "lowpbr"}),
+    ("低PER 20銘柄", {**FAC, "factor_key": "lowper"}),
+    ("割安×高ROE 20銘柄", {**FAC, "factor_key": "value_roe"}),
+    ("PBR1倍割れ×ROE改善予想 20銘柄", {**FAC, "factor_key": "pbr1_improve"}),
+    ("（比較）高ROE 20銘柄", {**FAC, "factor_key": "highroe"}),
+    ("（比較）時価総額上位 20銘柄", {**FAC, "factor_key": "bigcap"}),
+    ("（比較）現行D 高値ブレイク50日", {"name": "breakout", "breakout_days": 50, "trail_atr": 3.0, "_universe_n225": True}),
+]
+
 TOP_LEVEL = ("max_positions",)  # strategy ではなく config 直下の設定
 
 VARIANTS = [
@@ -161,7 +172,7 @@ def main():
     ap.add_argument("--split", default="2022-01-01")
     ap.add_argument("--source", default="yfinance", choices=["yfinance", "synthetic"])
     ap.add_argument("--html", default=None)
-    ap.add_argument("--set", default="all", help="all / breakout / positions / dividend / dividend_check / dgrowth / extra")
+    ap.add_argument("--set", default="all", help="all / breakout / positions / dividend / dividend_check / dgrowth / extra / value（割安株・J-Quants）")
     ap.add_argument("--cash", type=float, default=None)
     a = ap.parse_args()
 
@@ -174,22 +185,46 @@ def main():
     tickers = sorted(set(base["universe"] + [base["market_ticker"]] + extra))
     days = 2600 if a.set == "dgrowth" else 400  # 連続増配の判定には過去6年の配当が必要
     warmup = (pd.Timestamp(a.start) - pd.DateOffset(days=days)).strftime("%Y-%m-%d")
+    vals, value_end = None, None
+    if a.set == "value":
+        import jquants as JQ
+        end = (pd.Timestamp.today() - pd.Timedelta(weeks=12)).strftime("%Y-%m-%d")
+        if a.source == "synthetic":
+            vals = JQ.synthetic_valuations(base["universe"], a.start, end)
+        else:
+            vals = JQ.monthly_valuations(a.start, end)
+        a.start = str(vals.Date.min().date())
+        value_end = str((vals.Date.max() + pd.Timedelta(days=30)).date())  # データの最終月の1か月後まで
+        if pd.Timestamp(a.split) <= pd.Timestamp(a.start):  # 2年しかないので、真ん中で前半・後半に分ける
+            a.split = str((vals.Date.min() + (vals.Date.max() - vals.Date.min()) / 2).date())
+        top = vals.sort_values("MktCap", ascending=False).groupby("Date").head(300)
+        jq_tickers = sorted({JQ.to_ticker(c) for c in top.Code})
+        print(f"J-Quants: {vals.Date.nunique()} か月分、対象 {len(jq_tickers)} 銘柄（各月の時価総額上位300の合計）")
+        tickers = sorted(set(tickers) | set(jq_tickers))
+        warmup = (pd.Timestamp(a.start) - pd.DateOffset(days=400)).strftime("%Y-%m-%d")
     data = D.load(tickers, warmup, None, source=a.source, cache_dir=None)
+    if vals is not None:
+        data = JQ.attach(data, vals)
     mk = data[base["market_ticker"]]
     if "Dividends" in mk.columns:  # TOPIX も配当込み（受け取った配当を再投資した場合）
         bench = ((mk["Close"] + mk["Dividends"].fillna(0)) / mk["Close"].shift()).fillna(1).cumprod() * mk["Close"].iloc[0]
     else:
         bench = mk["Close"]
 
-    periods = [("全期間", a.start, None)]
+    end_all = value_end if vals is not None else None
+    periods = [("全期間", a.start, end_all)]
     if pd.Timestamp(a.start) < pd.Timestamp(a.split):
-        periods += [("前半", a.start, a.split), ("後半（前半とは別に検証）", a.split, None)]
+        periods += [("前半", a.start, a.split), ("後半（前半とは別に検証）", a.split, end_all)]
     results = {p[0]: [] for p in periods}
     curves, yearly = {}, {}
     for name, sp in variants:
         cfg = copy.deepcopy(base)
         sp = dict(sp)
         uni = sp.pop("_universe", None)
+        if sp.pop("_universe_n225", False):
+            uni = base["universe"]
+        if uni is None and a.set == "value":
+            uni = list(data.keys())
         dsub = {t: d for t, d in data.items() if t in uni or t == base["market_ticker"]} if uni else \
             {t: d for t, d in data.items() if t in base["universe"] or t == base["market_ticker"]}
         for k in TOP_LEVEL:

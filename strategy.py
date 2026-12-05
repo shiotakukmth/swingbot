@@ -17,6 +17,7 @@
   上位から外れた銘柄は売り、新しく入った銘柄を買う。
 
 ■ rotation の拡張: rot_key=lowvol で「値動きが小さい順」（低ボラティリティ株）、rot_trend=False で200日線の条件なし
+■ factor: 各月の時価総額上位の中から、低PBR・低PER・割安×高ROEなどで上位銘柄を持つ（J-Quants のデータが必要）
 ■ timing: 1つのETFを移動平均（timing_sma）より上なら持ち、下なら現金
 ■ exdiv: 配当落ち日に増配銘柄を買い、exdiv_hold 営業日持つ
 ■ gap: 窓を開けて gap_min 以上上がり、出来高が gap_volx 倍以上で、陽線で引けた銘柄を買い、gap_hold 営業日持つ
@@ -66,6 +67,9 @@ DEFAULTS = {
     "rot_vol_days": 60,
     # timing（1つのETFを移動平均で出し入れ）
     "timing_sma": 200,        # 0 なら持ちっぱなし
+    # factor（割安株など。J-Quants のバリュエーション指標を使う）
+    "factor_key": "lowpbr",   # lowpbr / lowper / value_roe / pbr1_improve / highroe / bigcap
+    "factor_universe": 300,   # 各月の時価総額上位何銘柄を対象にするか
     # exdiv（配当落ち後に買う）
     "exdiv_hold": 20,
     # gap（決算などで窓を開けて上がった銘柄についていく）
@@ -434,6 +438,58 @@ class Gap(Strategy):
         return f"窓開け {row['gap'] * 100:+.1f}% 出来高{row['vol_ratio']:.1f}倍"
 
 
+class Factor(Strategy):
+    """毎月最初の営業日に、その時点の時価総額上位 factor_universe 銘柄の中から、指標で上位 max_positions 銘柄を選んで持つ。
+    上位の2倍の順位までに残っていれば持ち続ける（売買を減らすため）。指標はその時点で公表済みの数字だけ。"""
+    periodic = True
+    LABEL = {"lowpbr": "低PBR", "lowper": "低PER", "value_roe": "割安×高ROE", "pbr1_improve": "PBR1倍割れ×ROE改善予想",
+             "highroe": "高ROE", "bigcap": "大型株"}
+
+    def __init__(self, p, n):
+        super().__init__(p)
+        self.n = n
+        self._keys, self._cur = {}, None
+
+    def context(self, date, prev_date, bars):
+        if not (prev_date is None or date.month != prev_date.month):
+            return {"rebalance": False}
+        df = pd.DataFrame({t: {k: r.get(k, np.nan) for k in ("MktCap", "PBR", "PER", "ROE", "FwdROE")}
+                           for t, r in bars.items()}).T.astype(float)
+        df = df[df.MktCap.notna()].nlargest(self.p["factor_universe"], "MktCap")
+        k = self.p["factor_key"]
+        if k == "lowpbr":
+            df = df[df.PBR > 0]; key = -df.PBR
+        elif k == "lowper":
+            df = df[df.PER > 0]; key = -df.PER
+        elif k == "value_roe":
+            df = df[(df.PBR > 0) & df.ROE.notna()]
+            key = -(df.PBR.rank(pct=True) + (-df.ROE).rank(pct=True))
+        elif k == "pbr1_improve":
+            df = df[(df.PBR > 0) & (df.PBR < 1) & (df.FwdROE > df.ROE)]; key = -df.PBR
+        elif k == "highroe":
+            df = df[df.ROE.notna()]; key = df.ROE
+        else:
+            key = df.MktCap
+        order = key.sort_values(ascending=False).index.tolist()
+        self._keys = {t: i for i, t in enumerate(order)}
+        return {"rebalance": True, "top": set(order[: self.n]), "keep": set(order[: self.n * 2])}
+
+    def is_entry(self, t, row, ctx):
+        self._cur = t
+        return ctx.get("rebalance", False) and t in ctx["top"]
+
+    def rank(self, row):
+        return -self._keys.get(self._cur, 9e9)
+
+    def exit_reason(self, t, row, pos, ctx):
+        if ctx.get("rebalance") and t not in ctx["keep"]:
+            return "入替"
+        return None
+
+    def entry_label(self, row):
+        return f"{self.LABEL.get(self.p['factor_key'], '')} PBR{row.get('PBR', np.nan):.2f} ROE{row.get('ROE', np.nan) * 100:.1f}%"
+
+
 def make(cfg: dict, affordable) -> Strategy:
     p = params(cfg["strategy"])
     name = p["name"]
@@ -449,6 +505,8 @@ def make(cfg: dict, affordable) -> Strategy:
         return DGrowth(p)
     if name == "timing":
         return Timing(p)
+    if name == "factor":
+        return Factor(p, cfg["max_positions"])
     if name == "exdiv":
         return ExDiv(p)
     if name == "gap":

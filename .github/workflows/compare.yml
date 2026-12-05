@@ -7,7 +7,7 @@ on:
         description: "この日付の前と後で分けて検証する"
         default: "2022-01-01"
       set:
-        description: "all（6手法） / breakout（1日の買い上限） / positions（持つ銘柄数） / dividend（配当権利日の先回り） / dgrowth（配当太郎流） / extra（追加の5手法）"
+        description: "all（6手法） / breakout（1日の買い上限） / positions（持つ銘柄数） / dividend（配当権利日の先回り） / dgrowth（配当太郎流） / extra（追加の5手法） / value（割安株・J-Quants）"
         default: "all"
       cash:
         description: "初期資金（円）"
@@ -21,6 +21,9 @@ concurrency: paper
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      JQUANTS_API_KEY: ${{ secrets.JQUANTS_API_KEY }}
     steps:
       - uses: actions/checkout@v4
 
@@ -30,6 +33,13 @@ jobs:
           cache: pip
 
       - run: pip install -r requirements.txt
+
+      - name: J-Quants のデータを使い回す（リポジトリには保存しない）
+        uses: actions/cache@v4
+        with:
+          path: data_cache/jq
+          key: jquants-${{ github.run_id }}
+          restore-keys: jquants-
 
       - name: 手法を比較（直近10年）
         run: |
