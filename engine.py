@@ -148,7 +148,8 @@ class Engine:
         tr = {"ticker": o["ticker"], "entry_date": pos["entry_date"], "exit_date": ds,
               "shares": pos["shares"], "entry_price": round(pos["entry_price"], 2), "exit_price": round(price, 2),
               "pnl": round(pnl), "return_pct": round(pnl / cost * 100, 2), "days": pos["days_held"],
-              "reason": o["reason"]}
+              "reason": o["reason"], "entry_reason": pos.get("entry_reason", ""),
+              "dividends": round(pos.get("dividends", 0))}
         st["trades"].append(tr)
         self.last_close.pop(o["ticker"], None)
         return {"side": "sell", **tr}
@@ -169,6 +170,7 @@ class Engine:
             "shares": shares, "entry_price": price, "entry_fee": fee, "entry_date": ds,
             "stop": self.strat.initial_stop(price, o["atr"]), "days_held": 0, "last_close": price,
             "highest": price,
+            "entry_reason": o.get("reason", ""),
             **(o.get("meta") or {}),
         }
         self.last_close[o["ticker"]] = price

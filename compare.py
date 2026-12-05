@@ -165,6 +165,36 @@ def table_html(title, rows):
     return f"<h2>{html.escape(title)}</h2><div class='scroll'><table>{head}{body}</table></div>"
 
 
+def show_detail(name, cfg, data, s, e):
+    from engine import Engine
+    eng = Engine(cfg, data)
+    days = [d for d in eng.calendar() if d >= pd.Timestamp(s) and (e is None or d <= pd.Timestamp(e))]
+    for d in days:
+        eng.step(d)
+    st = eng.state
+    pd.set_option("display.width", 250)
+    tr = pd.DataFrame(st["trades"])
+    print(f"===== 売買明細: {name} =====")
+    if len(tr):
+        tr = tr.sort_values("entry_date")
+        print(tr[["ticker", "entry_date", "exit_date", "shares", "entry_price", "exit_price", "dividends", "pnl",
+                  "return_pct", "days", "reason", "entry_reason"]].to_string(index=False))
+    print(f"===== 期間の最後に保有中: {name} =====")
+    rows = []
+    for t, p in st["positions"].items():
+        lc = p.get("last_close", p["entry_price"])
+        rows.append({"ticker": t, "entry_date": p["entry_date"], "shares": p["shares"],
+                     "entry_price": round(p["entry_price"], 1), "last_close": round(lc, 1),
+                     "dividends": round(p.get("dividends", 0)),
+                     "pnl": round((lc - p["entry_price"]) * p["shares"] + p.get("dividends", 0)),
+                     "return_pct": round(((lc - p["entry_price"]) * p["shares"] + p.get("dividends", 0))
+                                         / (p["entry_price"] * p["shares"]) * 100, 2),
+                     "entry_reason": p.get("entry_reason", "")})
+    if rows:
+        print(pd.DataFrame(rows).sort_values("entry_date").to_string(index=False))
+    print(f"現金: {st['cash']:,.0f} 円 / 最終資産: {eng.equity():,.0f} 円 / 最終日: {st['last_date']}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="config.json")
@@ -174,6 +204,7 @@ def main():
     ap.add_argument("--html", default=None)
     ap.add_argument("--set", default="all", help="all / breakout / positions / dividend / dividend_check / dgrowth / extra / value（割安株・J-Quants）")
     ap.add_argument("--cash", type=float, default=None)
+    ap.add_argument("--detail", default="", help="この名前を含む手法の売買明細（全期間）を表示")
     a = ap.parse_args()
 
     base = json.loads(Path(a.config).read_text(encoding="utf-8"))
@@ -234,6 +265,8 @@ def main():
         for pname, s, e in periods:
             eq, trades = run(cfg, dsub, s, e)
             results[pname].append((name, numbers(eq, trades)))
+            if pname == "全期間" and a.detail and a.detail in name:
+                show_detail(name, cfg, dsub, s, e)
             if pname == "全期間":
                 curves[name] = eq
                 yearly[name] = eq.groupby(eq.index.year).apply(lambda x: x.iloc[-1]).pct_change()
