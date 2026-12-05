@@ -27,6 +27,14 @@ SETS["breakout"] = [
     (f"{d}日・{lab}", {"name": "breakout", "breakout_days": d, "trail_atr": 3.0, "max_new_per_day": m})
     for d in (40, 50, 60) for m, lab in ((0, "上限なし"), (2, "1日2銘柄まで"), (1, "1日1銘柄まで"))
 ]
+def positions_set(cash):
+    ns = (4, 6, 8, 10) if cash >= 2_000_000 else (3, 4, 5, 6)
+    return [(f"{d}日・{n}銘柄", {"name": "breakout", "breakout_days": d, "trail_atr": 3.0, "max_positions": n})
+            for d in (40, 50, 60) for n in ns]
+
+
+TOP_LEVEL = ("max_positions",)  # strategy ではなく config 直下の設定
+
 VARIANTS = [
     ("A 押し目買い（現行）", {"name": "pullback"}),
     ("B 押し目買い・利益を伸ばす", {"name": "pullback", "exit_sma": 10, "max_hold_days": 20}),
@@ -107,7 +115,7 @@ def main():
     base = json.loads(Path(a.config).read_text(encoding="utf-8"))
     if a.cash:
         base["initial_cash"] = a.cash
-    variants = SETS.get(a.set, VARIANTS)
+    variants = positions_set(base["initial_cash"]) if a.set == "positions" else SETS.get(a.set, VARIANTS)
     tickers = sorted(set(base["universe"] + [base["market_ticker"]]))
     warmup = (pd.Timestamp(a.start) - pd.DateOffset(days=400)).strftime("%Y-%m-%d")
     data = D.load(tickers, warmup, None, source=a.source, cache_dir=None)
@@ -120,6 +128,10 @@ def main():
     curves, yearly = {}, {}
     for name, sp in variants:
         cfg = copy.deepcopy(base)
+        sp = dict(sp)
+        for k in TOP_LEVEL:
+            if k in sp:
+                cfg[k] = sp.pop(k)
         cfg["strategy"] = {**base["strategy"], **sp}
         for pname, s, e in periods:
             eq, trades = run(cfg, data, s, e)
