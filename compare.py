@@ -46,6 +46,12 @@ SETS["dividend"] = (
        ("（比較）現行D 高値ブレイク50日", {"name": "breakout", "breakout_days": 50, "trail_atr": 3.0})]
 )
 
+SETS["dividend_check"] = [
+    (f"{lab}・{n}日前買い・{k}日前売り", {"name": "dividend", "div_buy_days": n, "div_sell_days": k,
+                                     "div_growth": "1y", "market_filter": False, "div_month_shift": sh})
+    for n, k in ((40, 1), (60, 5)) for sh, lab in ((0, "権利月"), (2, "2か月ずらし"), (3, "3か月ずらし"))
+]
+
 TOP_LEVEL = ("max_positions",)  # strategy ではなく config 直下の設定
 
 VARIANTS = [

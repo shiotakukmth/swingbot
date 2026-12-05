@@ -44,6 +44,7 @@ DEFAULTS = {
     "div_buy_days": 40,     # 権利付最終日の何営業日前に買うか
     "div_sell_days": 1,     # 権利付最終日の何営業日前に売るか（0 = 権利付最終日の寄付で売る）
     "div_growth": "1y",     # none = 配当があれば対象 / 1y = 前年より増配 / 2y = 2年連続増配
+    "div_month_shift": 0,   # 検証用: 権利確定月をずらす（3 なら権利と関係ない月に売買 → 効果が権利日によるものか確認）
 }
 
 
@@ -243,7 +244,8 @@ class Dividend(Strategy):
             return False
         mask = int(row["div_mask"])
         for month, L in ctx["Ls"]:
-            if not mask & (1 << month):
+            src = (month - 1 - self.p["div_month_shift"]) % 12 + 1
+            if not mask & (1 << src):
                 continue
             n = bdays_between(ctx["nb"], L)
             if self.p["div_sell_days"] < n <= self.p["div_buy_days"]:
