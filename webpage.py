@@ -71,7 +71,7 @@ def write_html(eng, cfg, data, path: str):
         lc = p.get("last_close", p["entry_price"])
         r = (lc / p["entry_price"] - 1) * 100
         pos.append((f'{e(t)} {p["shares"]}株 <span class="{_cls(r)}">{r:+.2f}%</span>',
-                    f'買値 {p["entry_price"]:,.1f} → 現在 {lc:,.1f}／損切 {p["stop"]:,.1f}／保有 {p["days_held"]}日'))
+                    f'買値 {p["entry_price"]:,.1f} → 現在 {lc:,.1f}／{'損切 ' + format(p['stop'], ',.1f') if p['stop'] > 0 else '損切ラインなし'}／保有 {p["days_held"]}日'))
 
     orders = []
     for o in st["pending"]:

@@ -22,18 +22,21 @@ def new_state(cash: float) -> dict:
 
 
 class Engine:
-    def __init__(self, cfg: dict, data: dict[str, pd.DataFrame], state: dict | None = None):
+    def __init__(self, cfg: dict, data: dict[str, pd.DataFrame], state: dict | None = None, indicators=None):
         self.cfg = cfg
-        self.p = cfg["strategy"]
+        self.p = S.params(cfg["strategy"])
         self.lot = cfg["lot_size"]
         self.slip = cfg["slippage"]
         self.mkt = cfg["market_ticker"]
         self.state = state or new_state(cfg["initial_cash"])
-        # 日付 → 行 の辞書にしておく（高速化）
-        self.rows = {t: S.add_indicators(df, self.p).to_dict("index") for t, df in data.items()}
+        self._alloc = cfg["initial_cash"] / cfg["max_positions"]
+        self.strat = S.make(cfg, self._affordable)
+        # 日付 → 行 の辞書にしておく（高速化）。比較のときは計算済みのものを使い回せる
+        self.rows = indicators or {t: S.add_indicators(df, self.p).to_dict("index") for t, df in data.items()}
         self.last_close: dict[str, float] = {}
         for t, pos in self.state["positions"].items():
             self.last_close[t] = pos.get("last_close", pos["entry_price"])
+            pos.setdefault("highest", pos.get("last_close", pos["entry_price"]))
 
     # ---------- ユーティリティ ----------
     def calendar(self) -> list[pd.Timestamp]:
@@ -42,6 +45,9 @@ class Engine:
 
     def _bar(self, t, date):
         return self.rows.get(t, {}).get(date)
+
+    def _affordable(self, row) -> bool:
+        return row["Close"] * self.lot * (1 + self.slip) <= self._alloc
 
     def _commission(self, amount: float) -> float:
         if amount <= 0:
@@ -56,6 +62,7 @@ class Engine:
     def step(self, date: pd.Timestamp) -> dict:
         st, p = self.state, self.p
         ds = date.strftime("%Y-%m-%d")
+        prev = pd.Timestamp(st["last_date"]) if st["last_date"] else None
         log = {"date": ds, "fills": [], "orders": []}
 
         # 1. 寄付で約定（売り → 買い）
@@ -79,17 +86,22 @@ class Engine:
             if bar is not None:
                 self.last_close[t] = bar["Close"]
                 pos["last_close"] = bar["Close"]
+                pos["highest"] = max(pos.get("highest", bar["Close"]), bar["Close"])
                 pos["days_held"] += 1
         eq = self.equity()
         st["equity"].append([ds, round(eq, 1)])
+        self._alloc = eq / self.cfg["max_positions"]
+
+        bars = {t: r[date] for t, r in self.rows.items() if t != self.mkt and date in r}
+        ctx = self.strat.context(date, prev, bars)
 
         # 3. 売りシグナル
         pending_sell = {o["ticker"] for o in st["pending"] if o["side"] == "sell"}
         for t, pos in st["positions"].items():
-            bar = self._bar(t, date)
+            bar = bars.get(t)
             if bar is None or t in pending_sell:
                 continue
-            reason = S.exit_reason(bar, pos, p)
+            reason = self.strat.exit_reason(t, bar, pos, ctx)
             if reason:
                 o = {"side": "sell", "ticker": t, "shares": pos["shares"], "reason": reason, "created": ds}
                 st["pending"].append(o)
@@ -101,20 +113,11 @@ class Engine:
         n_buy = sum(o["side"] == "buy" for o in st["pending"])
         slots = self.cfg["max_positions"] - (len(st["positions"]) - n_sell) - n_buy
         if slots > 0 and S.market_ok(self._bar(self.mkt, date), p):
-            alloc = eq / self.cfg["max_positions"]
-            cands = []
-            for t in self.rows:
-                if t == self.mkt or t in held:
-                    continue
-                bar = self._bar(t, date)
-                if bar is None or not S.is_entry(bar, p):
-                    continue
-                if bar["Close"] * self.lot * (1 + self.slip) > alloc:  # 100株も買えない
-                    continue
-                cands.append((bar["mom"], t, bar))
-            for _, t, bar in sorted(cands, reverse=True)[:slots]:
-                o = {"side": "buy", "ticker": t, "alloc": round(alloc), "atr": bar["atr"],
-                     "reason": f"押し目 RSI={bar['rsi']:.1f}", "created": ds, "ref_close": bar["Close"]}
+            cands = [(bar["mom"], t, bar) for t, bar in bars.items()
+                     if t not in held and self._affordable(bar) and self.strat.is_entry(t, bar, ctx)]
+            for _, t, bar in sorted(cands, key=lambda x: x[0], reverse=True)[:slots]:
+                o = {"side": "buy", "ticker": t, "alloc": round(self._alloc), "atr": bar["atr"],
+                     "reason": self.strat.entry_label(bar), "created": ds, "ref_close": bar["Close"]}
                 st["pending"].append(o)
                 log["orders"].append(o)
 
@@ -153,7 +156,8 @@ class Engine:
         st["cash"] -= amount + fee
         st["positions"][o["ticker"]] = {
             "shares": shares, "entry_price": price, "entry_fee": fee, "entry_date": ds,
-            "stop": S.stop_price(price, o["atr"], self.p), "days_held": 0, "last_close": price,
+            "stop": self.strat.initial_stop(price, o["atr"]), "days_held": 0, "last_close": price,
+            "highest": price,
         }
         self.last_close[o["ticker"]] = price
         return {"side": "buy", "ticker": o["ticker"], "date": ds, "shares": shares, "price": round(price, 2),

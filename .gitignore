@@ -2,3 +2,4 @@
 __pycache__/
 results/
 data_cache/
+trades_*.csv

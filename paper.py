@@ -75,7 +75,7 @@ def report(eng: Engine, cfg, logs, data) -> str:
     for t, p in st["positions"].items():
         lc = p.get("last_close", p["entry_price"])
         L.append(f"  {t} {p['shares']}株 買値{p['entry_price']:,.1f} 現在{lc:,.1f} "
-                 f"({(lc / p['entry_price'] - 1) * 100:+.2f}%) 損切{p['stop']:,.1f} 保有{p['days_held']}日")
+                 f"({(lc / p['entry_price'] - 1) * 100:+.2f}%) {'損切' + format(p['stop'], ',.1f') if p['stop'] > 0 else ''} 保有{p['days_held']}日")
 
     L.append("\n【次の寄付で出す注文】" + ("" if st["pending"] else " なし"))
     for o in st["pending"]:

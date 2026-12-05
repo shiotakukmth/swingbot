@@ -1,0 +1,173 @@
+"""複数の手法を同じデータで比較する。
+
+  python compare.py --html docs/compare.html
+  python compare.py --source synthetic          # 動作確認用
+
+全期間と、前半・後半（--split の日付で分ける）をそれぞれ独立に検証する。
+前半だけ良くて後半がダメな手法は「たまたま」の可能性が高い。
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import copy
+import html
+import json
+import tempfile
+from pathlib import Path
+
+import pandas as pd
+
+import data as D
+import metrics as M
+from backtest import run
+
+VARIANTS = [
+    ("A 押し目買い（現行）", {"name": "pullback"}),
+    ("B 押し目買い・利益を伸ばす", {"name": "pullback", "exit_sma": 10, "max_hold_days": 20}),
+    ("C 押し目買い・強い銘柄だけ", {"name": "pullback", "min_mom": 0.15}),
+    ("D 高値ブレイク（50日）", {"name": "breakout", "breakout_days": 50, "trail_atr": 3.0}),
+    ("E 高値ブレイク（100日・ゆったり）", {"name": "breakout", "breakout_days": 100, "trail_atr": 4.0}),
+    ("F モメンタム入替（月1回）", {"name": "rotation", "mom_days": 126}),
+]
+
+
+def numbers(eq: pd.Series, trades: pd.DataFrame) -> dict:
+    years = max((eq.index[-1] - eq.index[0]).days / 365.25, 1e-9)
+    total = eq.iloc[-1] / eq.iloc[0] - 1
+    r = eq.pct_change().dropna()
+    w, l = trades[trades.pnl > 0], trades[trades.pnl <= 0]
+    return {
+        "total": total * 100,
+        "cagr": ((1 + total) ** (1 / years) - 1) * 100,
+        "maxdd": (eq / eq.cummax() - 1).min() * 100,
+        "sharpe": r.mean() / r.std() * 245 ** 0.5 if r.std() > 0 else 0,
+        "trades": len(trades),
+        "win": len(w) / len(trades) * 100 if len(trades) else 0,
+        "pf": w.pnl.sum() / abs(l.pnl.sum()) if len(l) and l.pnl.sum() else float("nan"),
+        "days": trades.days.mean() if len(trades) else 0,
+    }
+
+
+def bench_numbers(b: pd.Series, s, e) -> dict:
+    b = b[b.index >= pd.Timestamp(s)]
+    if e:
+        b = b[b.index <= pd.Timestamp(e)]
+    years = max((b.index[-1] - b.index[0]).days / 365.25, 1e-9)
+    total = b.iloc[-1] / b.iloc[0] - 1
+    r = b.pct_change().dropna()
+    return {"total": total * 100, "cagr": ((1 + total) ** (1 / years) - 1) * 100,
+            "maxdd": (b / b.cummax() - 1).min() * 100, "sharpe": r.mean() / r.std() * 245 ** 0.5,
+            "trades": float("nan"), "win": float("nan"), "pf": float("nan"), "days": float("nan")}
+
+
+def fmt(v, kind):
+    if pd.isna(v):
+        return "-"
+    return {"pct": f"{v:+.1f}%", "dd": f"{v:.1f}%", "f2": f"{v:.2f}", "int": f"{v:.0f}", "f1": f"{v:.1f}"}[kind]
+
+
+COLS = [("total", "リターン", "pct"), ("cagr", "年率", "pct"), ("maxdd", "最大DD", "dd"), ("sharpe", "シャープ", "f2"),
+        ("trades", "取引数", "int"), ("win", "勝率%", "f1"), ("pf", "PF", "f2"), ("days", "保有日数", "f1")]
+
+
+def table_text(title, rows):
+    lines = [f"===== {title} =====", "手法 | " + " | ".join(c[1] for c in COLS)]
+    for name, n in rows:
+        lines.append(f"{name} | " + " | ".join(fmt(n[k], f) for k, _, f in COLS))
+    return "\n".join(lines)
+
+
+def table_html(title, rows):
+    head = "<tr><th>手法</th>" + "".join(f"<th>{c[1]}</th>" for c in COLS) + "</tr>"
+    body = ""
+    for name, n in rows:
+        body += f"<tr><td>{html.escape(name)}</td>" + "".join(
+            f'<td class="{"pos" if f in ("pct",) and n[k] > 0 else "neg" if f in ("pct",) and n[k] < 0 else ""}">{fmt(n[k], f)}</td>'
+            for k, _, f in COLS) + "</tr>"
+    return f"<h2>{html.escape(title)}</h2><div class='scroll'><table>{head}{body}</table></div>"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--config", default="config.json")
+    ap.add_argument("--start", default=(pd.Timestamp.today() - pd.DateOffset(years=10)).strftime("%Y-%m-%d"))
+    ap.add_argument("--split", default="2022-01-01")
+    ap.add_argument("--source", default="yfinance", choices=["yfinance", "synthetic"])
+    ap.add_argument("--html", default=None)
+    a = ap.parse_args()
+
+    base = json.loads(Path(a.config).read_text(encoding="utf-8"))
+    tickers = sorted(set(base["universe"] + [base["market_ticker"]]))
+    warmup = (pd.Timestamp(a.start) - pd.DateOffset(days=400)).strftime("%Y-%m-%d")
+    data = D.load(tickers, warmup, None, source=a.source, cache_dir=None)
+    bench = data[base["market_ticker"]]["Close"]
+
+    periods = [("全期間", a.start, None), ("前半", a.start, a.split), ("後半（前半とは別に検証）", a.split, None)]
+    results = {p[0]: [] for p in periods}
+    curves, yearly = {}, {}
+    for name, sp in VARIANTS:
+        cfg = copy.deepcopy(base)
+        cfg["strategy"] = {**base["strategy"], **sp}
+        for pname, s, e in periods:
+            eq, trades = run(cfg, data, s, e)
+            results[pname].append((name, numbers(eq, trades)))
+            if pname == "全期間":
+                curves[name] = eq
+                yearly[name] = eq.groupby(eq.index.year).apply(lambda x: x.iloc[-1]).pct_change()
+                first = eq.groupby(eq.index.year).first().iloc[0]
+                yearly[name].iloc[0] = eq.groupby(eq.index.year).last().iloc[0] / first - 1
+                trades.to_csv(f"trades_{name.split()[0]}.csv", index=False, encoding="utf-8-sig")
+        print(f"done: {name}")
+    for pname, s, e in periods:
+        results[pname].append(("TOPIX(1306) 持ちっぱなし", bench_numbers(bench, s, e)))
+
+    texts = [table_text(f"{p}（{s} 〜 {e or '最新'}）", results[p]) for p, s, e in periods]
+    yb = bench[bench.index >= pd.Timestamp(a.start)]
+    yb_last = yb.groupby(yb.index.year).last()
+    yb_ret = yb_last.pct_change()
+    yb_ret.iloc[0] = yb_last.iloc[0] / yb.iloc[0] - 1
+    ydf = pd.DataFrame({**{k.split()[0]: v * 100 for k, v in yearly.items()}, "TOPIX": yb_ret * 100}).round(1)
+    texts.append("===== 年ごとのリターン(%) =====\n" + ydf.to_string())
+    print("\n\n".join(texts))
+
+    if a.html:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(figsize=(10, 5.5))
+        for name, eq in curves.items():
+            ax.plot(eq.index, eq / eq.iloc[0] * 100, lw=1.3, label=name.split()[0])
+        b = bench.reindex(next(iter(curves.values())).index).ffill()
+        ax.plot(b.index, b / b.iloc[0] * 100, color="black", lw=1.5, ls="--", label="TOPIX")
+        ax.set_yscale("log")
+        ax.set_ylabel("Value (start = 100, log)")
+        ax.legend(ncol=4, fontsize=9)
+        ax.grid(alpha=0.3)
+        fig.tight_layout()
+        with tempfile.TemporaryDirectory() as td:
+            png = Path(td) / "c.png"
+            fig.savefig(png, dpi=120)
+            img = base64.b64encode(png.read_bytes()).decode()
+        legend = "".join(f"<li>{html.escape(n)}</li>" for n, _ in VARIANTS)
+        yhtml = ydf.to_html(classes="y", na_rep="-", float_format=lambda x: f"{x:+.1f}")
+        page = f"""<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>手法の比較</title>
+<style>body{{margin:0;background:#f5f5f4;font-family:-apple-system,"Hiragino Sans",sans-serif;color:#1c1917}}
+main{{max-width:760px;margin:0 auto;padding:16px}}h2{{font-size:16px;margin:24px 0 8px}}
+img{{width:100%;background:#fff;border-radius:12px}}.scroll{{overflow-x:auto}}
+table{{border-collapse:collapse;background:#fff;font-size:13px;white-space:nowrap}}
+th,td{{padding:6px 8px;border-bottom:1px solid #e7e5e4;text-align:right}}th:first-child,td:first-child{{text-align:left}}
+.pos{{color:#15803d}}.neg{{color:#b91c1c}}li{{font-size:14px}}</style></head><body><main>
+<h1 style="font-size:20px">手法の比較（実データ・直近10年）</h1>
+<ul>{legend}</ul>
+<img src="data:image/png;base64,{img}">
+{"".join(table_html(f"{p}（{s} 〜 {e or '最新'}）", results[p]) for p, s, e in periods)}
+<h2>年ごとのリターン(%)</h2><div class="scroll">{yhtml}</div>
+<p><a href="index.html">← 仮想口座へ</a></p></main></body></html>"""
+        Path(a.html).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.html).write_text(page, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

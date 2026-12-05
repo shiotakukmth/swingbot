@@ -1,0 +1,38 @@
+name: 手法の比較
+
+on:
+  workflow_dispatch:
+    inputs:
+      split:
+        description: "この日付の前と後で分けて検証する"
+        default: "2022-01-01"
+
+permissions:
+  contents: write
+
+concurrency: paper
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: 6つの手法を比較（直近10年）
+        run: python compare.py --split "${{ inputs.split }}" --html docs/compare.html
+
+      - name: 結果を保存
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A docs
+          git diff --cached --quiet || git commit -m "compare: $(TZ=Asia/Tokyo date +%F)"
+          git pull --rebase -q
+          git push
