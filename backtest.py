@@ -110,6 +110,13 @@ def main():
             if len(trades):
                 by = trades.groupby("ticker").pnl.agg(["count", "sum"]).sort_values("sum")
                 by.to_csv(out / "by_ticker.csv", encoding="utf-8-sig")
+                tot = trades.pnl.sum()
+                print("===== 損益への貢献が大きい銘柄（上位10） =====")
+                top = by.sort_values("sum", ascending=False).head(10)
+                top["全体の利益に占める割合%"] = (top["sum"] / tot * 100).round(1)
+                print(top.to_string())
+                print("===== 損失が大きい銘柄（下位5） =====")
+                print(by.head(5).to_string())
     (out / "report.txt").write_text("\n\n".join(report), encoding="utf-8")
     if a.html:
         write_html(report, out / "equity.png", a.html)
