@@ -80,7 +80,15 @@ class Engine:
                     log["fills"].append(f)
         st["pending"] = keep
 
-        # 2. 終値で評価
+        # 2. 配当の受け取り（権利落ち日に保有していれば、配当金を現金に加える。税金は考慮しない）
+        for t, pos in st["positions"].items():
+            bar = self._bar(t, date)
+            if bar is not None and bar.get("Dividends", 0) and pos.get("entry_date") != ds:
+                amt = pos["shares"] * bar["Dividends"]
+                st["cash"] += amt
+                pos["dividends"] = pos.get("dividends", 0) + amt
+
+        # 終値で評価
         for t, pos in st["positions"].items():
             bar = self._bar(t, date)
             if bar is not None:
@@ -136,7 +144,7 @@ class Engine:
         fee = self._commission(amount)
         st["cash"] += amount - fee
         cost = pos["entry_price"] * pos["shares"] + pos["entry_fee"]
-        pnl = amount - fee - cost
+        pnl = amount - fee - cost + pos.get("dividends", 0)
         tr = {"ticker": o["ticker"], "entry_date": pos["entry_date"], "exit_date": ds,
               "shares": pos["shares"], "entry_price": round(pos["entry_price"], 2), "exit_price": round(price, 2),
               "pnl": round(pnl), "return_pct": round(pnl / cost * 100, 2), "days": pos["days_held"],

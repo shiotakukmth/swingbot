@@ -52,6 +52,17 @@ SETS["dividend_check"] = [
     for n, k in ((40, 1), (60, 5)) for sh, lab in ((0, "権利月"), (2, "2か月ずらし"), (3, "3か月ずらし"))
 ]
 
+DG = {"name": "dgrowth", "market_filter": False, "max_positions": 20}
+SETS["dgrowth"] = [
+    ("連続増配3年・減配で売る", {**DG, "dg_min_years": 3, "dg_exit": "cut"}),
+    ("連続増配3年・売らない", {**DG, "dg_min_years": 3, "dg_exit": "never"}),
+    ("連続増配5年・減配で売る", {**DG, "dg_min_years": 5, "dg_exit": "cut"}),
+    ("連続増配3年・3か月で売る", {**DG, "dg_min_years": 3, "dg_exit": "days", "dg_hold_days": 63}),
+    ("連続増配3年・6か月で売る", {**DG, "dg_min_years": 3, "dg_exit": "days", "dg_hold_days": 126}),
+    ("連続増配3年・1年で売る", {**DG, "dg_min_years": 3, "dg_exit": "days", "dg_hold_days": 245}),
+    ("（比較）増配条件なし・高利回り順・減配で売る", {**DG, "dg_min_years": 0, "dg_rank": "yield", "dg_exit": "cut"}),
+]
+
 TOP_LEVEL = ("max_positions",)  # strategy ではなく config 直下の設定
 
 VARIANTS = [
@@ -127,7 +138,7 @@ def main():
     ap.add_argument("--split", default="2022-01-01")
     ap.add_argument("--source", default="yfinance", choices=["yfinance", "synthetic"])
     ap.add_argument("--html", default=None)
-    ap.add_argument("--set", default="all", help="all（6手法） / breakout / positions / dividend（配当権利日の先回り）")
+    ap.add_argument("--set", default="all", help="all / breakout / positions / dividend / dividend_check / dgrowth（配当太郎流）")
     ap.add_argument("--cash", type=float, default=None)
     a = ap.parse_args()
 
@@ -136,9 +147,14 @@ def main():
         base["initial_cash"] = a.cash
     variants = positions_set(base["initial_cash"], base["lot_size"]) if a.set == "positions" else SETS.get(a.set, VARIANTS)
     tickers = sorted(set(base["universe"] + [base["market_ticker"]]))
-    warmup = (pd.Timestamp(a.start) - pd.DateOffset(days=400)).strftime("%Y-%m-%d")
+    days = 2600 if a.set == "dgrowth" else 400  # 連続増配の判定には過去6年の配当が必要
+    warmup = (pd.Timestamp(a.start) - pd.DateOffset(days=days)).strftime("%Y-%m-%d")
     data = D.load(tickers, warmup, None, source=a.source, cache_dir=None)
-    bench = data[base["market_ticker"]]["Close"]
+    mk = data[base["market_ticker"]]
+    if "Dividends" in mk.columns:  # TOPIX も配当込み（受け取った配当を再投資した場合）
+        bench = ((mk["Close"] + mk["Dividends"].fillna(0)) / mk["Close"].shift()).fillna(1).cumprod() * mk["Close"].iloc[0]
+    else:
+        bench = mk["Close"]
 
     periods = [("全期間", a.start, None)]
     if pd.Timestamp(a.start) < pd.Timestamp(a.split):
@@ -162,7 +178,7 @@ def main():
                 yearly[name].iloc[0] = eq.groupby(eq.index.year).last().iloc[0] / first - 1
         print(f"done: {name}")
     for pname, s, e in periods:
-        results[pname].append(("TOPIX(1306) 持ちっぱなし", bench_numbers(bench, s, e)))
+        results[pname].append(("TOPIX(1306) 持ちっぱなし・配当込み", bench_numbers(bench, s, e)))
 
     texts = [table_text(f"{p}（{s} 〜 {e or '最新'}）", results[p]) for p, s, e in periods]
     yb = bench[bench.index >= pd.Timestamp(a.start)]

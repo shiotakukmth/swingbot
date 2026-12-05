@@ -16,6 +16,10 @@
   毎月最初の営業日に、200日線より上の銘柄を過去 mom_days 日の上昇率で並べ、上位 max_positions 銘柄を保有。
   上位から外れた銘柄は売り、新しく入った銘柄を買う。
 
+■ dgrowth（配当太郎流：連続増配株を買って持つ）
+  毎月最初の営業日に、dg_min_years 年以上連続で増配していて利回り dg_min_yield 以上の銘柄を、空き枠の分だけ買う。
+  売るのは dg_exit に従う（cut = 減配したら / never = 売らない / days = 一定期間後）。配当は受け取って現金に加える。
+
 ■ dividend（配当の権利付最終日に向けた先回り買い）
   過去1年に配当を出した月を「権利確定月」とみなし、その月の権利付最終日の div_buy_days 営業日前に買い、
   div_sell_days 営業日前に売る（配当はもらわず、権利取りの買いで上がる分を狙う）。
@@ -44,7 +48,13 @@ DEFAULTS = {
     "div_buy_days": 40,     # 権利付最終日の何営業日前に買うか
     "div_sell_days": 1,     # 権利付最終日の何営業日前に売るか（0 = 権利付最終日の寄付で売る）
     "div_growth": "1y",     # none = 配当があれば対象 / 1y = 前年より増配 / 2y = 2年連続増配
-    "div_month_shift": 0,   # 検証用: 権利確定月をずらす（3 なら権利と関係ない月に売買 → 効果が権利日によるものか確認）
+    "div_month_shift": 0,
+    # dgrowth（配当太郎流：連続増配株を買って持つ）
+    "dg_min_years": 3,        # 何年連続増配を条件にするか
+    "dg_min_yield": 0.02,     # 最低の配当利回り
+    "dg_exit": "cut",         # cut = 減配したら売る / never = 売らない / days = dg_hold_days 営業日で売る
+    "dg_hold_days": 245,
+    "dg_rank": "streak",      # streak = 連続増配が長い順 / yield = 利回りが高い順   # 検証用: 権利確定月をずらす（3 なら権利と関係ない月に売買 → 効果が権利日によるものか確認）
 }
 
 
@@ -86,6 +96,17 @@ def add_indicators(df: pd.DataFrame, p: dict) -> pd.DataFrame:
         df["div_prev"] = ttm.reindex(df.index - pd.Timedelta(days=365), method="ffill").to_numpy()
         df["div_prev2"] = ttm.reindex(df.index - pd.Timedelta(days=730), method="ffill").to_numpy()
         df["div_yield"] = ttm / c
+        # 連続増配年数（直近1年の配当合計を1年ずつさかのぼって比較。最大6年）
+        lags = [ttm] + [pd.Series(ttm.reindex(df.index - pd.Timedelta(days=365 * k), method="ffill").to_numpy(),
+                                  index=df.index) for k in range(1, 7)]
+        streak = np.zeros(len(df), dtype=int)
+        alive = np.ones(len(df), dtype=bool)
+        for k in range(6):
+            cur, old = lags[k].to_numpy(), lags[k + 1].to_numpy()
+            ok = alive & (cur > old * 1.001) & (old > 0)
+            streak += ok
+            alive = ok
+        df["div_streak"] = streak
         # 過去400日に配当落ちがあった月（ビット）= 権利確定月
         mask = np.zeros(len(df), dtype=np.int64)
         idx = df.index
@@ -270,6 +291,42 @@ class Dividend(Strategy):
         return f"配当先回り 利回り{row.get('div_yield', 0) * 100:.1f}%"
 
 
+class DGrowth(Strategy):
+    """配当太郎流: 連続増配の大型株を買って持つ。毎月最初の営業日に判定（買い・減配チェック）。"""
+    periodic = True
+
+    def context(self, date, prev_date, bars):
+        return {"rebalance": prev_date is None or date.month != prev_date.month}
+
+    def is_entry(self, t, row, ctx):
+        if not ctx.get("rebalance"):
+            return False
+        if self.p["dg_min_years"] == 0:
+            ok = row.get("div_ttm", 0) > 0
+        else:
+            ok = row.get("div_streak", 0) >= self.p["dg_min_years"]
+        return bool(ok and row.get("div_yield", 0) >= self.p["dg_min_yield"]
+                    and row["turnover"] >= self.p["min_turnover"])
+
+    def rank(self, row):
+        y = row.get("div_yield", 0)
+        y = y if pd.notna(y) else 0
+        return y if self.p["dg_rank"] == "yield" else row.get("div_streak", 0) + y
+
+    def exit_reason(self, t, row, pos, ctx):
+        mode = self.p["dg_exit"]
+        if mode == "days":
+            return "期間満了" if pos["days_held"] >= self.p["dg_hold_days"] else None
+        if mode == "cut" and ctx.get("rebalance"):
+            p1 = row.get("div_prev", np.nan)
+            if pd.notna(p1) and p1 > 0 and row.get("div_ttm", 0) < p1 * 0.995:
+                return "減配"
+        return None
+
+    def entry_label(self, row):
+        return f"{int(row.get('div_streak', 0))}年連続増配 利回り{row.get('div_yield', 0) * 100:.1f}%"
+
+
 def make(cfg: dict, affordable) -> Strategy:
     p = params(cfg["strategy"])
     name = p["name"]
@@ -281,6 +338,8 @@ def make(cfg: dict, affordable) -> Strategy:
         return Rotation(p, cfg["max_positions"], affordable)
     if name == "dividend":
         return Dividend(p)
+    if name == "dgrowth":
+        return DGrowth(p)
     raise ValueError(f"unknown strategy: {name}")
 
 
