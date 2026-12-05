@@ -21,7 +21,7 @@ concurrency: paper
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       JQUANTS_API_KEY: ${{ secrets.JQUANTS_API_KEY }}
     steps:
@@ -35,7 +35,7 @@ jobs:
       - run: pip install -r requirements.txt
 
       - name: J-Quants のデータを使い回す（リポジトリには保存しない）
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: data_cache/jq
           key: jquants-${{ github.run_id }}
@@ -47,6 +47,13 @@ jobs:
           [ "${{ inputs.set }}" != "all" ] && NAME="${NAME}_${{ inputs.set }}"
           [ "${{ inputs.cash }}" != "1000000" ] && NAME="${NAME}_${{ inputs.cash }}"
           python compare.py --split "${{ inputs.split }}" --set "${{ inputs.set }}" --cash "${{ inputs.cash }}" --html "docs/${NAME}.html"
+
+      - name: J-Quants のデータを保存（途中で止まっても保存する）
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data_cache/jq
+          key: jquants-${{ github.run_id }}
 
       - name: 結果を保存
         run: |
