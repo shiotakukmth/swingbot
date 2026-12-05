@@ -53,6 +53,7 @@ def main():
     ap.add_argument("--split", default=None, help="この日付の前後で成績を分けて表示")
     ap.add_argument("--source", default="yfinance", choices=["yfinance", "synthetic"])
     ap.add_argument("--out", default="results")
+    ap.add_argument("--detail-year", type=int, default=None, help="この年の取引明細と市場の様子を表示")
     ap.add_argument("--cash", type=float, default=None, help="初期資金（config.json より優先）")
     ap.add_argument("--html", default=None, help="結果をスマホ向けHTMLページとして保存する先（例: docs/backtest.html）")
     a = ap.parse_args()
@@ -87,6 +88,19 @@ def main():
             prev = pd.concat([pd.Series([eq.iloc[0]]), ye.iloc[:-1]]).values
             yt = pd.DataFrame({"年末資産(円)": ye.round(-3).astype(int), "損益(円)": (ye.values - prev).round(-3).astype(int),
                                "リターン(%)": ((ye.values / prev - 1) * 100).round(1)})
+            if a.detail_year:
+                y = a.detail_year
+                td = trades[pd.to_datetime(trades.exit_date).dt.year == y].copy()
+                print(f"===== {y}年の取引明細（売った日基準） =====")
+                print(td[["ticker", "entry_date", "exit_date", "shares", "entry_price", "exit_price", "pnl", "return_pct", "days", "reason"]].to_string(index=False))
+                print(f"合計損益: {td.pnl.sum():+,.0f} 円 / {len(td)} 回")
+                mk = data[cfg["market_ticker"]]["Close"]
+                sma = mk.rolling(200).mean()
+                mm = pd.DataFrame({"TOPIX月末": mk, "200日線より上": mk > sma})
+                mm = mm[mm.index.year == y].resample("ME").last()
+                eqm = eq[eq.index.year == y].resample("ME").last()
+                mm["資産"] = eqm.round(-3)
+                print(mm.to_string())
             report.append(print(yt.to_string()) or "===== 年ごとの成績 =====\n" + yt.to_string())
         print()
         if name == "全期間":
