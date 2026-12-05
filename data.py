@@ -55,10 +55,35 @@ def _yfinance(tickers, start, end):
             continue
         if len(df):
             df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
-            out[t] = df.astype(float)
+            out[t] = fix_splits(df.astype(float), t)
         else:
             print(f"[warn] {t}: データなし（上場廃止・コード変更の可能性）")
     return out
+
+
+def fix_splits(df: pd.DataFrame, ticker: str = "") -> pd.DataFrame:
+    """株式分割が株価に反映されていない箇所（1日で-40%以上・+70%以上）を見つけて過去の株価を補正する。
+    大型株は値幅制限があるので、これほどの値動きは分割・併合でしか起きない。"""
+    df = df.copy()
+    c = df["Close"].to_numpy()
+    for i in range(len(df) - 1, 0, -1):
+        r = c[i - 1] / c[i]
+        if 0.6 < r < 1.7 and 0.6 < 1 / r:
+            continue
+        if r >= 1.7:      # 分割: 前日の株価が今日のn倍
+            n = round(r)
+            factor = 1 / n
+        else:             # 併合: 今日の株価が前日のn倍
+            n = round(1 / r)
+            factor = n
+        if n < 2 or abs(r * factor - 1) > 0.25:
+            continue
+        df.iloc[:i, :4] = df.iloc[:i, :4] * factor
+        df.iloc[:i, 4] = df.iloc[:i, 4] / factor
+        c = df["Close"].to_numpy()
+        kind = f"1:{n} 分割" if factor < 1 else f"{n}:1 併合"
+        print(f"[補正] {ticker} {df.index[i].date()} の{kind}を株価に反映しました")
+    return df
 
 
 def _drop_incomplete_today(df: pd.DataFrame) -> pd.DataFrame:
