@@ -19,8 +19,8 @@ import metrics as M
 from engine import Engine
 
 
-def run(cfg, data, start, end):
-    eng = Engine(cfg, data)
+def run(cfg, data, start, end, indicators=None):
+    eng = Engine(cfg, data, indicators=indicators)
     days = [d for d in eng.calendar() if d >= pd.Timestamp(start) and (end is None or d <= pd.Timestamp(end))]
     for d in days:
         eng.step(d)

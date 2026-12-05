@@ -18,6 +18,7 @@ import pandas as pd
 BASE = "https://api.jquants.com/v2"
 CACHE = Path("data_cache/jq")
 FIELDS = ["PBR", "PER", "ROE", "FwdROE", "FwdPER", "MktCap"]
+RANGE = {}  # 契約で使える期間（最初の問い合わせで分かる）
 _last_call = [0.0]
 
 
@@ -84,6 +85,7 @@ def monthly_valuations(start: str, end: str, key: str | None = None) -> pd.DataF
         valuation_on(pd.Timestamp("2000-01-04"), key)
     except OutOfRange as e:
         print(f"[J-Quants] 契約で使える期間: {e.start.date()} 〜 {e.end.date()}", flush=True)
+        RANGE.update(start=e.start, end=e.end)
         start, end = max(start, e.start), min(end, e.end)
     out = []
     first = start if start.day == 1 else start + pd.offsets.MonthBegin(1)

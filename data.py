@@ -43,8 +43,12 @@ def _yfinance(tickers, start, end):
         raise SystemExit("yfinance が入っていません: pip install yfinance") from e
 
     end_arg = (pd.Timestamp(end) + pd.Timedelta(days=1)).strftime("%Y-%m-%d") if end else None
-    raw = yf.download(tickers, start=start, end=end_arg, auto_adjust=False, actions=True,
-                      group_by="ticker", threads=True, progress=False)
+    parts = []
+    for i in range(0, len(tickers), 250):  # 銘柄が多いときは分けて取得
+        chunk = tickers[i:i + 250]
+        parts.append(yf.download(chunk, start=start, end=end_arg, auto_adjust=False, actions=True,
+                                 group_by="ticker", threads=True, progress=False))
+    raw = pd.concat(parts, axis=1) if len(parts) > 1 else parts[0]
     out = {}
     for t in tickers:
         try:

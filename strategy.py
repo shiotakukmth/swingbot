@@ -18,6 +18,7 @@
 
 ■ rotation の拡張: rot_key=lowvol で「値動きが小さい順」（低ボラティリティ株）、rot_trend=False で200日線の条件なし
 ■ factor: 各月の時価総額上位の中から、低PBR・低PER・割安×高ROEなどで上位銘柄を持つ（J-Quants のデータが必要）
+■ earn: 決算短信の進捗率・上方修正・過去の上振れ実績で買い、一定期間持つ（J-Quants のデータが必要）
 ■ timing: 1つのETFを移動平均（timing_sma）より上なら持ち、下なら現金
 ■ exdiv: 配当落ち日に増配銘柄を買い、exdiv_hold 営業日持つ
 ■ gap: 窓を開けて gap_min 以上上がり、出来高が gap_volx 倍以上で、陽線で引けた銘柄を買い、gap_hold 営業日持つ
@@ -74,6 +75,9 @@ DEFAULTS = {
     "factor_improve": False,  # True: 今期予想ROE > 実績ROE（業績が良くなる見込み）
     "factor_mom_min": None,   # 例 0.0: 過去100日の株価が上がっている（下げ続けている銘柄を避ける）
     "factor_roe_min": None,   # 例 0.05: 実績ROEが5%以上（稼ぐ力がある）
+    # earn（業績予想のイベント）
+    "earn_mode": "progress",  # progress = 進捗率が高い / revision = 上方修正の直後 / progress_beater = 前年に予想を上回った会社×進捗率
+    "earn_hold": 60, "earn_q2": 0.60, "earn_q3": 0.85, "earn_rev_min": 0.05,
     # exdiv（配当落ち後に買う）
     "exdiv_hold": 20,
     # gap（決算などで窓を開けて上がった銘柄についていく）
@@ -500,6 +504,42 @@ class Factor(Strategy):
         return f"{self.LABEL.get(self.p['factor_key'], '')} PBR{row.get('PBR', np.nan):.2f} ROE{row.get('ROE', np.nan) * 100:.1f}%"
 
 
+class Earn(Strategy):
+    """決算短信のイベントで買い、earn_hold 営業日持つ。
+    progress: 第2四半期で通期予想の earn_q2 以上、第3四半期で earn_q3 以上の営業利益を稼いでいる（上方修正の予備軍）
+    revision: 通期予想を earn_rev_min 以上、上方修正した
+    progress_beater: progress の条件に加えて、前の決算期に実績が最初の予想を上回り、下回ったことがない"""
+
+    def _progress_ok(self, row):
+        q, pr = row.get("ev_quarter", ""), row.get("ev_progress", np.nan)
+        if pd.isna(pr):
+            return False
+        return (q == "2Q" and pr >= self.p["earn_q2"]) or (q == "3Q" and pr >= self.p["earn_q3"])
+
+    def is_entry(self, t, row, ctx):
+        if row["turnover"] < self.p["min_turnover"]:
+            return False
+        m = self.p["earn_mode"]
+        if m == "revision":
+            v = row.get("ev_rev_up", np.nan)
+            return pd.notna(v) and v >= self.p["earn_rev_min"]
+        if m == "progress_beater":
+            return self._progress_ok(row) and row.get("ev_beats", 0) >= 1 and row.get("ev_misses", 0) == 0
+        return self._progress_ok(row)
+
+    def exit_reason(self, t, row, pos, ctx):
+        return "期間満了" if pos["days_held"] >= self.p["earn_hold"] else None
+
+    def rank(self, row):
+        v = row.get("ev_rev_up") if self.p["earn_mode"] == "revision" else row.get("ev_progress")
+        return v if v is not None and pd.notna(v) else 0
+
+    def entry_label(self, row):
+        if self.p["earn_mode"] == "revision":
+            return f"上方修正 {row.get('ev_rev_up', 0) * 100:+.0f}%"
+        return f"{row.get('ev_quarter', '')} 進捗率{row.get('ev_progress', 0) * 100:.0f}% 上振れ実績{int(row.get('ev_beats', 0) or 0)}回"
+
+
 def make(cfg: dict, affordable) -> Strategy:
     p = params(cfg["strategy"])
     name = p["name"]
@@ -517,6 +557,8 @@ def make(cfg: dict, affordable) -> Strategy:
         return Timing(p)
     if name == "factor":
         return Factor(p, cfg["max_positions"])
+    if name == "earn":
+        return Earn(p)
     if name == "exdiv":
         return ExDiv(p)
     if name == "gap":
