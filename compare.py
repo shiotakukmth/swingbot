@@ -27,8 +27,8 @@ SETS["breakout"] = [
     (f"{d}日・{lab}", {"name": "breakout", "breakout_days": d, "trail_atr": 3.0, "max_new_per_day": m})
     for d in (40, 50, 60) for m, lab in ((0, "上限なし"), (2, "1日2銘柄まで"), (1, "1日1銘柄まで"))
 ]
-def positions_set(cash):
-    ns = (4, 6, 8, 10) if cash >= 2_000_000 else (3, 4, 5, 6)
+def positions_set(cash, lot):
+    ns = (4, 6, 8, 10) if cash >= 2_000_000 or lot == 1 else (3, 4, 5, 6)
     return [(f"{d}日・{n}銘柄", {"name": "breakout", "breakout_days": d, "trail_atr": 3.0, "max_positions": n})
             for d in (40, 50, 60) for n in ns]
 
@@ -115,7 +115,7 @@ def main():
     base = json.loads(Path(a.config).read_text(encoding="utf-8"))
     if a.cash:
         base["initial_cash"] = a.cash
-    variants = positions_set(base["initial_cash"]) if a.set == "positions" else SETS.get(a.set, VARIANTS)
+    variants = positions_set(base["initial_cash"], base["lot_size"]) if a.set == "positions" else SETS.get(a.set, VARIANTS)
     tickers = sorted(set(base["universe"] + [base["market_ticker"]]))
     warmup = (pd.Timestamp(a.start) - pd.DateOffset(days=400)).strftime("%Y-%m-%d")
     data = D.load(tickers, warmup, None, source=a.source, cache_dir=None)
