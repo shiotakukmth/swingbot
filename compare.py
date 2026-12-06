@@ -132,6 +132,19 @@ SETS["earn_cash"] = [
     ("（比較）低PBR＋ROE5%以上（現金のまま）", {**FAC, "factor_key": "lowpbr", "factor_roe_min": 0.05}),
 ]
 
+D1 = {"name": "breakout", "breakout_days": 50, "trail_atr": 3.0}
+G3 = {"name": "gap", "gap_hold": 60, "market_filter": False}
+SETS["improve_1"] = [
+    ("1 高値ブレイク（今のルール）", {**D1}),
+    ("A1 地合いフィルターなし", {**D1, "market_filter": False}),
+    ("A2 空き資金をTOPIXで持つ", {**D1, "cash_in_market": True}),
+    ("A3 地合いフィルターなし＋空き資金TOPIX", {**D1, "market_filter": False, "cash_in_market": True}),
+    ("3 決算ギャップ（単独）", {**G3}),
+    ("B1 1＋3を半分ずつ（今のルール）", {"_split": [{**D1}, {**G3}]}),
+    ("B2 1＋3を半分ずつ（Aの改良を両方に）", {"_split": [{**D1, "market_filter": False, "cash_in_market": True},
+                                              {**G3, "cash_in_market": True}]}),
+]
+
 TOP_LEVEL = ("max_positions", "cash_in_market")  # strategy ではなく config 直下の設定
 
 VARIANTS = [
@@ -263,7 +276,7 @@ def main():
     ap.add_argument("--split", default="2022-01-01")
     ap.add_argument("--source", default="yfinance", choices=["yfinance", "synthetic"])
     ap.add_argument("--html", default=None)
-    ap.add_argument("--set", default="all", help="all / breakout / positions / dividend / dividend_check / dgrowth / extra / value / value_trap / earn / earn_cash")
+    ap.add_argument("--set", default="all", help="all / breakout / positions / dividend / dividend_check / dgrowth / extra / value / value_trap / earn / earn_cash / improve_1")
     ap.add_argument("--cash", type=float, default=None)
     ap.add_argument("--detail", default="", help="この名前を含む手法の売買明細（全期間）を表示")
     a = ap.parse_args()
@@ -334,11 +347,25 @@ def main():
         dsub = {t: d for t, d in data.items() if t in uni or t == base["market_ticker"]} if uni else \
             {t: d for t, d in data.items() if t in base["universe"] or t == base["market_ticker"]}
         for k in TOP_LEVEL:
-            if k in sp:
+            if k in sp and "_split" not in sp:
                 cfg[k] = sp.pop(k)
         cfg["strategy"] = {**base["strategy"], **sp}
         for pname, s, e in periods:
-            eq, trades = run(cfg, dsub, s, e)
+            if "_split" in sp:
+                parts = []
+                for sub in sp["_split"]:
+                    c2 = copy.deepcopy(base)
+                    sub = dict(sub)
+                    for k in TOP_LEVEL:
+                        if k in sub:
+                            c2[k] = sub.pop(k)
+                    c2["initial_cash"] = base["initial_cash"] / len(sp["_split"])
+                    c2["strategy"] = {**base["strategy"], **sub}
+                    parts.append(run(c2, dsub, s, e, indicators=indicators_for(c2, dsub)))
+                eq = parts[0][0].add(parts[1][0], fill_value=0) if len(parts) == 2 else sum(p[0] for p in parts)
+                trades = pd.concat([p[1] for p in parts], ignore_index=True)
+            else:
+                eq, trades = run(cfg, dsub, s, e, indicators=indicators_for(cfg, dsub))
             results[pname].append((name, numbers(eq, trades)))
             if pname == "全期間" and a.detail and a.detail in name:
                 show_detail(name, cfg, dsub, s, e)
