@@ -121,7 +121,18 @@ SETS["earn"] = [
                                     "earn_q2": 0.50, "earn_q3": 0.75}),
 ]
 
-TOP_LEVEL = ("max_positions",)  # strategy ではなく config 直下の設定
+CIM = {"cash_in_market": True}
+SETS["earn_cash"] = [
+    ("上方修正の直後・60日＋空き資金TOPIX", {**ERN, **CIM, "earn_mode": "revision", "earn_hold": 60}),
+    ("上方修正の直後・40日＋空き資金TOPIX", {**ERN, **CIM, "earn_mode": "revision", "earn_hold": 40}),
+    ("進捗率が高い・60日＋空き資金TOPIX", {**ERN, **CIM, "earn_mode": "progress", "earn_hold": 60}),
+    ("上振れ常習×進捗率・60日＋空き資金TOPIX", {**ERN, **CIM, "earn_mode": "progress_beater", "earn_hold": 60}),
+    ("低PBR＋ROE5%以上＋空き資金TOPIX", {**FAC, **CIM, "factor_key": "lowpbr", "factor_roe_min": 0.05}),
+    ("（比較）上方修正の直後・60日（現金のまま）", {**ERN, "earn_mode": "revision", "earn_hold": 60}),
+    ("（比較）低PBR＋ROE5%以上（現金のまま）", {**FAC, "factor_key": "lowpbr", "factor_roe_min": 0.05}),
+]
+
+TOP_LEVEL = ("max_positions", "cash_in_market")  # strategy ではなく config 直下の設定
 
 VARIANTS = [
     ("A 押し目買い（現行）", {"name": "pullback"}),
@@ -252,7 +263,7 @@ def main():
     ap.add_argument("--split", default="2022-01-01")
     ap.add_argument("--source", default="yfinance", choices=["yfinance", "synthetic"])
     ap.add_argument("--html", default=None)
-    ap.add_argument("--set", default="all", help="all / breakout / positions / dividend / dividend_check / dgrowth / extra / value / value_trap / earn")
+    ap.add_argument("--set", default="all", help="all / breakout / positions / dividend / dividend_check / dgrowth / extra / value / value_trap / earn / earn_cash")
     ap.add_argument("--cash", type=float, default=None)
     ap.add_argument("--detail", default="", help="この名前を含む手法の売買明細（全期間）を表示")
     a = ap.parse_args()
@@ -267,7 +278,7 @@ def main():
     days = 2600 if a.set == "dgrowth" else 400  # 連続増配の判定には過去6年の配当が必要
     warmup = (pd.Timestamp(a.start) - pd.DateOffset(days=days)).strftime("%Y-%m-%d")
     vals, value_end = None, None
-    if a.set in ("value", "value_trap", "earn"):
+    if a.set in ("value", "value_trap", "earn", "earn_cash"):
         import jquants as JQ
         end = (pd.Timestamp.today() - pd.Timedelta(weeks=12)).strftime("%Y-%m-%d")
         if a.source == "synthetic":
@@ -278,7 +289,7 @@ def main():
         value_end = str((vals.Date.max() + pd.Timedelta(days=30)).date())  # データの最終月の1か月後まで
         if pd.Timestamp(a.split) <= pd.Timestamp(a.start):  # 2年しかないので、真ん中で前半・後半に分ける
             a.split = str((vals.Date.min() + (vals.Date.max() - vals.Date.min()) / 2).date())
-        n_uni = 1000 if a.set == "earn" else 300  # 決算イベントは中小型株も含める
+        n_uni = 1000 if a.set in ("earn", "earn_cash") else 300  # 決算イベントは中小型株も含める
         top = vals.sort_values("MktCap", ascending=False).groupby("Date").head(n_uni)
         jq_tickers = sorted({JQ.to_ticker(c) for c in top.Code})
         print(f"J-Quants: {vals.Date.nunique()} か月分、対象 {len(jq_tickers)} 銘柄（各月の時価総額上位{n_uni}の合計）")
@@ -287,7 +298,7 @@ def main():
     data = D.load(tickers, warmup, None, source=a.source, cache_dir=None)
     if vals is not None:
         data = JQ.attach(data, vals)
-    if a.set == "earn":
+    if a.set in ("earn", "earn_cash"):
         import earnings as EA
         if a.source == "synthetic":
             ev = synthetic_events(data, a.start)
@@ -318,7 +329,7 @@ def main():
         uni = sp.pop("_universe", None)
         if sp.pop("_universe_n225", False):
             uni = base["universe"]
-        if uni is None and a.set in ("value", "value_trap", "earn"):
+        if uni is None and a.set in ("value", "value_trap", "earn", "earn_cash"):
             uni = list(data.keys())
         dsub = {t: d for t, d in data.items() if t in uni or t == base["market_ticker"]} if uni else \
             {t: d for t, d in data.items() if t in base["universe"] or t == base["market_ticker"]}

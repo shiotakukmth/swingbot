@@ -65,6 +65,17 @@ class Engine:
         prev = pd.Timestamp(st["last_date"]) if st["last_date"] else None
         log = {"date": ds, "fills": [], "orders": []}
 
+        # 0. 空いている現金を TOPIX ETF で持っている扱いにする（cash_in_market）。
+        #    前日の大引けから今日の大引けまでの TOPIX ETF の値動き（配当込み）を現金に反映する。
+        if self.cfg.get("cash_in_market"):
+            mb = self._bar(self.mkt, date)
+            if mb is not None:
+                prev_c = st.get("mkt_prev_close")
+                if prev_c:
+                    r = (mb["Close"] + (mb.get("Dividends", 0) or 0)) / prev_c - 1
+                    st["cash"] *= 1 + r
+                st["mkt_prev_close"] = mb["Close"]
+
         # 1. 寄付で約定（売り → 買い）
         keep = []
         for o in sorted(st["pending"], key=lambda o: o["side"] != "sell"):
