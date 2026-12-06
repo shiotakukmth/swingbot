@@ -274,6 +274,7 @@ def main():
     ap.add_argument("--config", default="config.json")
     ap.add_argument("--start", default=(pd.Timestamp.today() - pd.DateOffset(years=10)).strftime("%Y-%m-%d"))
     ap.add_argument("--split", default="2022-01-01")
+    ap.add_argument("--end", default=None, help="検証の終わりの日（省略すると最新まで）")
     ap.add_argument("--source", default="yfinance", choices=["yfinance", "synthetic"])
     ap.add_argument("--html", default=None)
     ap.add_argument("--set", default="all", help="all / breakout / positions / dividend / dividend_check / dgrowth / extra / value / value_trap / earn / earn_cash / improve_1")
@@ -308,7 +309,7 @@ def main():
         print(f"J-Quants: {vals.Date.nunique()} か月分、対象 {len(jq_tickers)} 銘柄（各月の時価総額上位{n_uni}の合計）")
         tickers = sorted(set(tickers) | set(jq_tickers))
         warmup = (pd.Timestamp(a.start) - pd.DateOffset(days=400)).strftime("%Y-%m-%d")
-    data = D.load(tickers, warmup, None, source=a.source, cache_dir=None)
+    data = D.load(tickers, warmup, a.end if vals is None else None, source=a.source, cache_dir=None)
     if vals is not None:
         data = JQ.attach(data, vals)
     if a.set in ("earn", "earn_cash"):
@@ -330,7 +331,7 @@ def main():
     else:
         bench = mk["Close"]
 
-    end_all = value_end if vals is not None else None
+    end_all = value_end if vals is not None else a.end
     periods = [("全期間", a.start, end_all)]
     if pd.Timestamp(a.start) < pd.Timestamp(a.split):
         periods += [("前半", a.start, a.split), ("後半（前半とは別に検証）", a.split, end_all)]

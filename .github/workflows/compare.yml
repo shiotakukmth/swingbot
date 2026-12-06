@@ -9,6 +9,12 @@ on:
       set:
         description: "all（6手法） / breakout（1日の買い上限） / positions（持つ銘柄数） / dividend（配当権利日の先回り） / dgrowth（配当太郎流） / extra（追加の5手法） / value（割安株・J-Quants） / value_trap（バリュートラップ避け） / earn（業績予想イベント） / earn_cash（空き資金をTOPIXで運用） / improve_1（1の改良と1＋3）"
         default: "all"
+      start:
+        description: "検証の始まりの日（空欄なら10年前）"
+        default: ""
+      end:
+        description: "検証の終わりの日（空欄なら最新）"
+        default: ""
       cash:
         description: "初期資金（円）"
         default: "1000000"
@@ -49,7 +55,8 @@ jobs:
           NAME=compare
           [ "${{ inputs.set }}" != "all" ] && NAME="${NAME}_${{ inputs.set }}"
           [ "${{ inputs.cash }}" != "1000000" ] && NAME="${NAME}_${{ inputs.cash }}"
-          python compare.py --split "${{ inputs.split }}" --set "${{ inputs.set }}" --cash "${{ inputs.cash }}" --detail "${{ inputs.detail }}" --html "docs/${NAME}.html"
+          [ -n "${{ inputs.end }}" ] && NAME="${NAME}_to${{ inputs.end }}"
+          python compare.py --split "${{ inputs.split }}" --set "${{ inputs.set }}" --cash "${{ inputs.cash }}" --detail "${{ inputs.detail }}" ${{ inputs.start && format('--start {0}', inputs.start) || '' }} ${{ inputs.end && format('--end {0}', inputs.end) || '' }} --html "docs/${NAME}.html"
 
       - name: J-Quants のデータを保存（途中で止まっても保存する）
         if: always()

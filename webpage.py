@@ -58,8 +58,9 @@ def write_html(eng, cfg, data, path: str):
     n = len(trades)
     win = (trades.pnl > 0).mean() * 100 if n else 0
 
+    cash_label = "（うちTOPIXで運用中 " + f"{st['cash']:,.0f}円）" if cfg.get("cash_in_market") else ""
     cards = [
-        ("資産", f"{now_eq:,.0f}円", ""),
+        ("資産" + cash_label, f"{now_eq:,.0f}円", ""),
         ("開始からの損益", f"{ret:+.2f}%", _cls(ret)),
         ("同期間のTOPIX", f"{b_ret:+.2f}%" if b_ret is not None else "-", _cls(b_ret or 0)),
         ("取引回数 / 勝率", f"{n}回 / {win:.0f}%", ""),

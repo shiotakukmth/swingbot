@@ -94,7 +94,7 @@ def report(eng: Engine, cfg, logs, data) -> str:
         L.append("\n【開始からの成績】")
         L += [f"  {k}: {v}" for k, v in m.items()]
     else:
-        L.append(f"\n資産: {eng.equity():,.0f} 円（現金 {st['cash']:,.0f} 円）")
+        L.append(f"\n資産: {eng.equity():,.0f} 円（現金 {st['cash']:,.0f} 円{'・TOPIXで運用中' if cfg.get('cash_in_market') else ''}）")
     return "\n".join(L)
 
 
