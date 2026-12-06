@@ -285,6 +285,7 @@ def main():
     base = json.loads(Path(a.config).read_text(encoding="utf-8"))
     if a.cash:
         base["initial_cash"] = a.cash
+    base["cash_in_market"] = False  # 仮想口座の設定に関係なく、比較では手法ごとに明示したときだけ使う
     variants = positions_set(base["initial_cash"], base["lot_size"]) if a.set == "positions" else SETS.get(a.set, VARIANTS)
     extra = sorted({t for _, sp in (positions_set(base["initial_cash"], base["lot_size"]) if a.set == "positions"
                                       else SETS.get(a.set, VARIANTS)) for t in sp.get("_universe", [])})
