@@ -103,7 +103,8 @@ def write_html(eng, cfg, data, path: str):
     page = f"""<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>仮想口座</title><style>{CSS}</style></head>
 <body><main>
-<h1>仮想口座</h1><div class="sub">{e(str(st["last_date"]))} 大引け時点（更新 {now}）</div>
+<h1>{e(cfg.get("_title", "仮想口座"))}</h1>
+<div class="sub">{" ／ ".join(f'<a href="{e(h)}">{e(n)}</a>' for h, n in cfg.get("_nav", []))}</div><div class="sub">{e(str(st["last_date"]))} 大引け時点（更新 {now}）</div>
 <div class="cards">{cards_html}</div>
 <h2>次の寄付で出す注文</h2><div class="list">{_rows(orders)}</div>
 <h2>保有中</h2><div class="list">{_rows(pos)}</div>

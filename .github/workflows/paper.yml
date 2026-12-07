@@ -27,19 +27,23 @@ jobs:
       - run: pip install -r requirements.txt
 
       - name: 仮想口座を1日分進める
-        run: python paper.py run --html docs/index.html
+        run: |
+          python paper.py run --html docs/index.html
+          python paper.py run --account gap --html docs/gap.html
 
       - name: スマホに通知（NTFY_TOPIC を設定したときだけ）
         if: env.NTFY_TOPIC != ''
         run: |
-          if [ -f paper/summary.txt ]; then
-            curl -s -H "Title: Paper trading" -d @paper/summary.txt "https://ntfy.sh/${NTFY_TOPIC}"
-          fi
+          for d in paper paper_gap; do
+            if [ -f $d/summary.txt ]; then
+              curl -s -H "Title: Paper trading ($d)" -d @$d/summary.txt "https://ntfy.sh/${NTFY_TOPIC}"
+            fi
+          done
 
       - name: 結果を保存
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add -A paper docs
+          git add -A paper paper_* docs
           git diff --cached --quiet || git commit -m "paper: $(TZ=Asia/Tokyo date +%F)"
           git push

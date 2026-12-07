@@ -2,6 +2,7 @@
 
 毎営業日の夕方（16時以降）に1回 run するだけ:
   python paper.py run        # 前回から今日までの約定処理 → 明日の注文を作成
+  python paper.py run --account gap   # config.json の accounts にある別の口座（例: 3 決算ギャップ）
   python paper.py status     # 現在の保有・注文・成績を表示
   python paper.py reset      # 口座を作り直す（初期資金は config.json）
 
@@ -27,8 +28,33 @@ DIR = Path("paper")
 STATE = DIR / "state.json"
 
 
-def load_cfg(path):
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+def set_account(name: str):
+    """口座ごとに保存先を分ける（main は従来どおり paper/、ほかは paper_<名前>/）。"""
+    global DIR, STATE
+    DIR = Path("paper") if name == "main" else Path(f"paper_{name}")
+    STATE = DIR / "state.json"
+
+
+def load_cfg(path, account="main"):
+    cfg = json.loads(Path(path).read_text(encoding="utf-8"))
+    accounts = cfg.get("accounts", {})
+    cfg["_title"] = "仮想口座"
+    if account != "main":
+        if account not in accounts:
+            raise SystemExit(f"config.json の accounts に {account} がありません")
+        acc = accounts[account]
+        for k, v in acc.items():
+            if k == "strategy":
+                cfg["strategy"] = {**cfg["strategy"], **v}
+            elif k == "name":
+                cfg["_title"] = f"仮想口座：{v}"
+            else:
+                cfg[k] = v
+    else:
+        cfg["_title"] = f"仮想口座：{cfg.get('main_name', '1 高値ブレイク')}"
+    cfg["_nav"] = [("index.html", cfg.get("main_name", "1 高値ブレイク"))] + \
+        [(f"{k}.html", v.get("name", k)) for k, v in accounts.items()]
+    return cfg
 
 
 def load_state(cfg):
@@ -105,7 +131,7 @@ def notify(text):
 
 
 def cmd_run(a):
-    cfg = load_cfg(a.config)
+    cfg = load_cfg(a.config, a.account)
     st = load_state(cfg)
     data = fetch(cfg, a.source, a.asof)
     eng = Engine(cfg, data, st)
@@ -142,7 +168,7 @@ def cmd_run(a):
 
 
 def cmd_status(a):
-    cfg = load_cfg(a.config)
+    cfg = load_cfg(a.config, a.account)
     st = load_state(cfg)
     if st is None:
         raise SystemExit("まだ口座がありません。python paper.py run を実行してください。")
@@ -162,11 +188,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("command", choices=["run", "status", "reset"])
     ap.add_argument("--config", default="config.json")
+    ap.add_argument("--account", default="main", help="口座の名前（config.json の accounts。省略すると main）")
     ap.add_argument("--source", default="yfinance", choices=["yfinance", "synthetic"])
     ap.add_argument("--asof", default=None, help="テスト用: この日付までのデータで実行")
     ap.add_argument("--notify", action="store_true", help="Mac の通知センターに結果を出す")
     ap.add_argument("--html", default=None, help="結果をスマホ向けHTMLページとして保存する先（例: docs/index.html）")
     a = ap.parse_args()
+    set_account(a.account)
     {"run": cmd_run, "status": cmd_status, "reset": cmd_reset}[a.command](a)
 
 
