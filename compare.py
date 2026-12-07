@@ -145,6 +145,15 @@ SETS["improve_1"] = [
                                               {**G3, "cash_in_market": True}]}),
 ]
 
+D1A2 = {**D1, "cash_in_market": True}
+SETS["gap_cash"] = [
+    ("3 決算ギャップ（元のルール）", {**G3}),
+    ("3' 決算ギャップ＋空き資金TOPIX", {**G3, "cash_in_market": True}),
+    ("3'' 決算ギャップ＋空き資金TOPIX・40日持つ", {**G3, "gap_hold": 40, "cash_in_market": True}),
+    ("（比較）1 高値ブレイクA2（今の仮想口座）", {**D1A2}),
+    ("B3 1(A2)＋3'を半分ずつ", {"_split": [{**D1A2}, {**G3, "cash_in_market": True}]}),
+]
+
 TOP_LEVEL = ("max_positions", "cash_in_market")  # strategy ではなく config 直下の設定
 
 VARIANTS = [
@@ -277,7 +286,7 @@ def main():
     ap.add_argument("--end", default=None, help="検証の終わりの日（省略すると最新まで）")
     ap.add_argument("--source", default="yfinance", choices=["yfinance", "synthetic"])
     ap.add_argument("--html", default=None)
-    ap.add_argument("--set", default="all", help="all / breakout / positions / dividend / dividend_check / dgrowth / extra / value / value_trap / earn / earn_cash / improve_1")
+    ap.add_argument("--set", default="all", help="all / breakout / positions / dividend / dividend_check / dgrowth / extra / value / value_trap / earn / earn_cash / improve_1 / gap_cash")
     ap.add_argument("--cash", type=float, default=None)
     ap.add_argument("--detail", default="", help="この名前を含む手法の売買明細（全期間）を表示")
     a = ap.parse_args()

@@ -7,7 +7,7 @@ on:
         description: "この日付の前と後で分けて検証する"
         default: "2022-01-01"
       set:
-        description: "all（6手法） / breakout（1日の買い上限） / positions（持つ銘柄数） / dividend（配当権利日の先回り） / dgrowth（配当太郎流） / extra（追加の5手法） / value（割安株・J-Quants） / value_trap（バリュートラップ避け） / earn（業績予想イベント） / earn_cash（空き資金をTOPIXで運用） / improve_1（1の改良と1＋3）"
+        description: "all（6手法） / breakout（1日の買い上限） / positions（持つ銘柄数） / dividend（配当権利日の先回り） / dgrowth（配当太郎流） / extra（追加の5手法） / value（割安株・J-Quants） / value_trap（バリュートラップ避け） / earn（業績予想イベント） / earn_cash（空き資金をTOPIXで運用） / improve_1（1の改良と1＋3） / gap_cash（3に空き資金TOPIX）"
         default: "all"
       start:
         description: "検証の始まりの日（空欄なら10年前）"
