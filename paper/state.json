@@ -1,88 +1,96 @@
 {
- "cash": 1007575.6976868543,
- "positions": {},
- "pending": [
-  {
-   "side": "buy",
-   "ticker": "9766.T",
-   "alloc": 125947,
-   "atr": 1126.5001764650285,
-   "reason": "50日高値更新",
-   "created": "2026-12-22",
-   "ref_close": 32600.0,
-   "meta": {}
+ "cash": 39933.56759549393,
+ "positions": {
+  "9766.T": {
+   "shares": 3,
+   "entry_price": 32722.689999999995,
+   "entry_fee": 0,
+   "entry_date": "2026-12-23",
+   "stop": 29428.0696455726,
+   "days_held": 2,
+   "last_close": 31920.0,
+   "highest": 32722.689999999995,
+   "entry_reason": "50日高値更新"
   },
-  {
-   "side": "buy",
-   "ticker": "6701.T",
-   "alloc": 125947,
-   "atr": 201.9858467680587,
-   "reason": "50日高値更新",
-   "created": "2026-12-22",
-   "ref_close": 5735.0,
-   "meta": {}
+  "6701.T": {
+   "shares": 21,
+   "entry_price": 5758.753,
+   "entry_fee": 0,
+   "entry_date": "2026-12-23",
+   "stop": 5275.403957594868,
+   "days_held": 2,
+   "last_close": 5875.0,
+   "highest": 5875.0,
+   "entry_reason": "50日高値更新"
   },
-  {
-   "side": "buy",
-   "ticker": "9201.T",
-   "alloc": 125947,
-   "atr": 85.12198456404596,
-   "reason": "50日高値更新",
-   "created": "2026-12-22",
-   "ref_close": 3751.0,
-   "meta": {}
+  "9201.T": {
+   "shares": 33,
+   "entry_price": 3724.7209999999995,
+   "entry_fee": 0,
+   "entry_date": "2026-12-23",
+   "stop": 3472.2830093164725,
+   "days_held": 2,
+   "last_close": 3703.0,
+   "highest": 3724.7209999999995,
+   "entry_reason": "50日高値更新"
   },
-  {
-   "side": "buy",
-   "ticker": "7203.T",
-   "alloc": 125947,
-   "atr": 87.16609149737997,
-   "reason": "50日高値更新",
-   "created": "2026-12-22",
-   "ref_close": 3573.0,
-   "meta": {}
+  "7203.T": {
+   "shares": 34,
+   "entry_price": 3603.5999999999995,
+   "entry_fee": 0,
+   "entry_date": "2026-12-23",
+   "stop": 3344.190773524634,
+   "days_held": 2,
+   "last_close": 3551.0,
+   "highest": 3603.5999999999995,
+   "entry_reason": "50日高値更新"
   },
-  {
-   "side": "buy",
-   "ticker": "9202.T",
-   "alloc": 125947,
-   "atr": 79.98159339815635,
-   "reason": "50日高値更新",
-   "created": "2026-12-22",
-   "ref_close": 3589.0,
-   "meta": {}
+  "9202.T": {
+   "shares": 35,
+   "entry_price": 3564.5609999999997,
+   "entry_fee": 0,
+   "entry_date": "2026-12-23",
+   "stop": 3329.6290211588503,
+   "days_held": 2,
+   "last_close": 3560.0,
+   "highest": 3564.5609999999997,
+   "entry_reason": "50日高値更新"
   },
-  {
-   "side": "buy",
-   "ticker": "9432.T",
-   "alloc": 125947,
-   "atr": 3.0692546472292626,
-   "reason": "50日高値更新",
-   "created": "2026-12-22",
-   "ref_close": 179.60000610351562,
-   "meta": {}
+  "9432.T": {
+   "shares": 699,
+   "entry_price": 179.97980305480954,
+   "entry_fee": 0,
+   "entry_date": "2026-12-23",
+   "stop": 172.04076066399912,
+   "days_held": 2,
+   "last_close": 180.60000610351562,
+   "highest": 180.60000610351562,
+   "entry_reason": "50日高値更新"
   },
-  {
-   "side": "buy",
-   "ticker": "9503.T",
-   "alloc": 125947,
-   "atr": 62.751926689391475,
-   "reason": "50日高値更新",
-   "created": "2026-12-22",
-   "ref_close": 2798.0,
-   "meta": {}
+  "9503.T": {
+   "shares": 44,
+   "entry_price": 2805.3025,
+   "entry_fee": 0,
+   "entry_date": "2026-12-23",
+   "stop": 2628.8447100432577,
+   "days_held": 2,
+   "last_close": 2788.5,
+   "highest": 2805.3025,
+   "entry_reason": "50日高値更新"
   },
-  {
-   "side": "buy",
-   "ticker": "4901.T",
-   "alloc": 125947,
-   "atr": 95.66705581394535,
-   "reason": "50日高値更新",
-   "created": "2026-12-22",
-   "ref_close": 4223.0,
-   "meta": {}
+  "4901.T": {
+   "shares": 29,
+   "entry_price": 4227.223,
+   "entry_fee": 0,
+   "entry_date": "2026-12-23",
+   "stop": 3972.1775648078046,
+   "days_held": 2,
+   "last_close": 4252.0,
+   "highest": 4252.0,
+   "entry_reason": "50日高値更新"
   }
- ],
+ },
+ "pending": [],
  "trades": [],
  "equity": [
   [
@@ -132,8 +140,16 @@
   [
    "2026-12-22",
    1007575.7
+  ],
+  [
+   "2026-12-23",
+   991536.6
+  ],
+  [
+   "2026-12-24",
+   998843.0
   ]
  ],
- "last_date": "2026-12-22",
- "mkt_prev_close": 412.29998779296875
+ "last_date": "2026-12-24",
+ "mkt_prev_close": 412.8999938964844
 }
