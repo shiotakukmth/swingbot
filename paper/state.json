@@ -1,14 +1,14 @@
 {
- "cash": 39894.882239380684,
+ "cash": 40378.456569555,
  "positions": {
   "9766.T": {
    "shares": 3,
    "entry_price": 32722.689999999995,
    "entry_fee": 0,
    "entry_date": "2026-12-23",
-   "stop": 29551.971099460272,
-   "days_held": 3,
-   "last_close": 32140.0,
+   "stop": 29764.672172493803,
+   "days_held": 4,
+   "last_close": 32030.0,
    "highest": 32722.689999999995,
    "entry_reason": "50日高値更新"
   },
@@ -17,10 +17,10 @@
    "entry_price": 5758.753,
    "entry_fee": 0,
    "entry_date": "2026-12-23",
-   "stop": 5364.446532052378,
-   "days_held": 3,
-   "last_close": 5951.0,
-   "highest": 5951.0,
+   "stop": 5459.165632228836,
+   "days_held": 4,
+   "last_close": 6018.0,
+   "highest": 6018.0,
    "entry_reason": "50日高値更新"
   },
   "9201.T": {
@@ -28,9 +28,9 @@
    "entry_price": 3724.7209999999995,
    "entry_fee": 0,
    "entry_date": "2026-12-23",
-   "stop": 3483.8857229367245,
-   "days_held": 3,
-   "last_close": 3707.0,
+   "stop": 3500.806909062788,
+   "days_held": 4,
+   "last_close": 3720.0,
    "highest": 3724.7209999999995,
    "entry_reason": "50日高値更新"
   },
@@ -39,9 +39,9 @@
    "entry_price": 3603.5999999999995,
    "entry_fee": 0,
    "entry_date": "2026-12-23",
-   "stop": 3350.934289701446,
-   "days_held": 3,
-   "last_close": 3540.0,
+   "stop": 3368.689259997675,
+   "days_held": 4,
+   "last_close": 3554.0,
    "highest": 3603.5999999999995,
    "entry_reason": "50日高値更新"
   },
@@ -50,10 +50,10 @@
    "entry_price": 3564.5609999999997,
    "entry_fee": 0,
    "entry_date": "2026-12-23",
-   "stop": 3340.6345910760756,
-   "days_held": 3,
-   "last_close": 3565.0,
-   "highest": 3565.0,
+   "stop": 3367.8481933258,
+   "days_held": 4,
+   "last_close": 3579.0,
+   "highest": 3579.0,
    "entry_reason": "50日高値更新"
   },
   "9432.T": {
@@ -61,9 +61,9 @@
    "entry_price": 179.97980305480954,
    "entry_fee": 0,
    "entry_date": "2026-12-23",
-   "stop": 173.95213185052708,
-   "days_held": 3,
-   "last_close": 182.5,
+   "stop": 174.42556079861296,
+   "days_held": 4,
+   "last_close": 182.39999389648438,
    "highest": 182.5,
    "entry_reason": "50日高値更新"
   },
@@ -72,10 +72,10 @@
    "entry_price": 2805.3025,
    "entry_fee": 0,
    "entry_date": "2026-12-23",
-   "stop": 2634.270266468739,
-   "days_held": 3,
-   "last_close": 2801.5,
-   "highest": 2805.3025,
+   "stop": 2644.469655781719,
+   "days_held": 4,
+   "last_close": 2806.0,
+   "highest": 2806.0,
    "entry_reason": "50日高値更新"
   },
   "4901.T": {
@@ -83,10 +83,10 @@
    "entry_price": 4227.223,
    "entry_fee": 0,
    "entry_date": "2026-12-23",
-   "stop": 4004.3077387501044,
-   "days_held": 3,
-   "last_close": 4280.0,
-   "highest": 4280.0,
+   "stop": 4029.0510604528963,
+   "days_held": 4,
+   "last_close": 4287.0,
+   "highest": 4287.0,
    "entry_reason": "50日高値更新"
   }
  },
@@ -156,8 +156,12 @@
   [
    "2026-12-28",
    1003705.4
+  ],
+  [
+   "2026-12-29",
+   1006992.1
   ]
  ],
- "last_date": "2026-12-28",
- "mkt_prev_close": 412.5
+ "last_date": "2026-12-29",
+ "mkt_prev_close": 417.5
 }
